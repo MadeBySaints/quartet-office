@@ -1,0 +1,888 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quartet Office</title>
+<script>
+  /* Paint the right theme before the first frame. Stored value is JSON. */
+  (function(){
+    try {
+      var pref = JSON.parse(localStorage.getItem("quartet.theme") || '"system"');
+      var dark = pref === "dark" || (pref !== "light" &&
+        window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      document.documentElement.dataset.themePref = pref;
+      document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    } catch(e){
+      document.documentElement.dataset.theme = "light";
+      document.documentElement.dataset.themePref = "system";
+    }
+  })();
+</script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="brand">Quartet<span>office</span></div>
+    <button class="rail-btn active" data-app="docs"><span class="dot">W</span>Docs</button>
+    <button class="rail-btn" data-app="sheets"><span class="dot">X</span>Sheets</button>
+    <button class="rail-btn" data-app="slides"><span class="dot">P</span>Slides</button>
+    <button class="rail-btn" data-app="photos"><span class="dot">◉</span>Photos</button>
+    <button class="rail-btn" data-app="connect"><span class="dot">⌁</span>Connectors</button>
+    <button class="rail-search" id="tell-me" title="Search commands (Ctrl+K)"><span>⌕</span>Tell me</button>
+    <button class="rail-search" id="global-search" title="Search every file (Ctrl+Shift+F)"><span>⌕</span>All files</button>
+    <div class="rail-foot">
+      <span>saved on this machine</span>
+      <button class="rail-link" id="backup-btn" title="Download every file as one JSON backup">Back up</button>
+      <button class="rail-link" id="restore-btn" title="Replace everything with a backup file">Restore</button>
+      <span class="theme-switch small" role="group" aria-label="Theme">
+        <button data-theme-pref="light" title="Light">☀</button>
+        <button data-theme-pref="system" title="Match Windows">◐</button>
+        <button data-theme-pref="dark" title="Dark">☾</button>
+      </span>
+    </div>
+  </aside>
+
+  <main>
+    <!-- DOCS -->
+    <section class="view active" id="view-docs">
+      <div class="app-home on" id="docs-home">
+        <div class="home-head">
+          <div>
+            <h2>Docs</h2>
+            <p>Long-form writing. Each document is a file on this machine and exports to Word, HTML or plain text.</p>
+          </div>
+          <div class="home-actions">
+            <button class="tb" id="docs-import">Import text</button>
+            <button class="tb primary" id="docs-new">+ New document</button>
+          </div>
+        </div>
+        <div class="file-grid" id="docs-files"></div>
+      </div>
+
+      <div class="app-editor" id="docs-editor">
+        <div class="ribbon">
+          <div class="ribbon-tabs" role="tablist" aria-label="Docs ribbon">
+            <button class="rtab file-rtab" role="tab">File</button>
+            <button class="rtab on" data-rtab="home" role="tab" aria-selected="true">Home</button>
+            <button class="rtab" data-rtab="insert" role="tab" aria-selected="false">Insert</button>
+            <button class="rtab" data-rtab="view" role="tab" aria-selected="false">View</button>
+          </div>
+          <div class="ribbon-row">
+            <button class="tb back" id="docs-back" title="All documents">‹ Files</button>
+            <input class="file-name" id="doc-name" value="Untitled document" aria-label="Document name">
+            <span data-tab="home" class="sep"></span>
+            <select class="tb-sel" id="doc-font" title="Font family" data-tab="home">
+              <option value="Calibri, sans-serif" selected>Calibri</option>
+              <option value="Arial, sans-serif">Arial</option>
+              <option value="Georgia, serif">Georgia</option>
+              <option value="'Times New Roman', serif">Times</option>
+              <option value="'Courier New', monospace">Courier</option>
+              <option value="Verdana, sans-serif">Verdana</option>
+            </select>
+            <select class="tb-sel" id="doc-size" title="Font size" data-tab="home">
+              <option value="12">12</option>
+              <option value="14">14</option>
+              <option value="16" selected>16</option>
+              <option value="18">18</option>
+              <option value="24">24</option>
+              <option value="32">32</option>
+              <option value="40">40</option>
+            </select>
+            <span data-tab="home" class="sep"></span>
+            <button class="tb" data-cmd="bold" title="Bold" data-tab="home"><b>B</b></button>
+            <button class="tb" data-cmd="italic" title="Italic" data-tab="home"><i>I</i></button>
+            <button class="tb" data-cmd="underline" title="Underline" data-tab="home"><u>U</u></button>
+            <button class="tb" data-cmd="strikeThrough" title="Strikethrough" data-tab="home"><s>S</s></button>
+            <label class="tb color" title="Text colour" data-tab="home">A<input type="color" id="doc-color" value="#1d2330"></label>
+            <label class="tb color" title="Highlight colour" data-tab="home">▮<input type="color" id="doc-highlight" value="#fff2a8"></label>
+            <span data-tab="home" class="sep"></span>
+            <button class="tb" data-cmd="formatBlock" data-val="h1" title="Heading 1" data-tab="home">H1</button>
+            <button class="tb" data-cmd="formatBlock" data-val="h2" title="Heading 2" data-tab="home">H2</button>
+            <button class="tb" data-cmd="formatBlock" data-val="h3" title="Heading 3" data-tab="home">H3</button>
+            <button class="tb" data-cmd="formatBlock" data-val="p" title="Body text" data-tab="home">Body</button>
+            <button class="tb" data-cmd="insertUnorderedList" title="Bulleted list" data-tab="home">• List</button>
+            <button class="tb" data-cmd="insertOrderedList" title="Numbered list" data-tab="home">1. List</button>
+            <button class="tb" data-cmd="justifyLeft" title="Align left" data-tab="home">⇤</button>
+            <button class="tb" data-cmd="justifyCenter" title="Align centre" data-tab="home">⇔</button>
+            <button class="tb" data-cmd="justifyRight" title="Align right" data-tab="home">⇥</button>
+            <span data-tab="home" class="sep"></span>
+            <button class="tb" data-cmd="undo" title="Undo" data-tab="home">↶</button>
+            <button class="tb" data-cmd="redo" title="Redo" data-tab="home">↷</button>
+            <button class="tb" id="doc-link" title="Insert a link" data-tab="home">Link</button>
+            <button class="tb" data-cmd="removeFormat" title="Clear formatting" data-tab="home">Clear</button>
+            <button class="tb" id="doc-find-btn" title="Find and replace (Ctrl+F)" data-tab="home">Find</button>
+            <span data-tab="home" class="sep"></span>
+            <button class="tb" id="doc-export-html" data-tab="home">HTML</button>
+            <button class="tb" id="doc-export-txt" data-tab="home">Text</button>
+            <button class="tb" id="doc-export-doc" data-tab="home">.doc</button>
+            <button class="tb" id="doc-export-pdf" data-tab="home">PDF</button>
+            <button class="tb primary" id="doc-export-docx" data-tab="home">Download .docx</button>
+
+            <span data-tab="insert" class="sep"></span>
+            <button class="tb" id="doc-image" title="Place an image from this computer" data-tab="insert">Image</button>
+            <button class="tb" id="doc-table" title="Insert a table" data-tab="insert">Table</button>
+            <span data-tab="insert" class="sep"></span>
+            <button class="tb" id="doc-from-table" title="Insert a range from a workbook" data-tab="insert">Sheet table</button>
+            <button class="tb" id="doc-from-chart" title="Insert a chart made in Sheets" data-tab="insert">Chart</button>
+
+            <span data-tab="view" class="sep"></span>
+            <span class="theme-switch" role="group" aria-label="Theme" data-tab="view">
+              <button data-theme-pref="light" title="Light">☀</button>
+              <button data-theme-pref="system" title="Match Windows">◐</button>
+              <button data-theme-pref="dark" title="Dark">☾</button>
+            </span>
+            <button class="tb" id="doc-page" title="Margins, header and footer" data-tab="view">Page setup</button>
+            <button class="tb" id="doc-print" data-tab="view">Print</button>
+
+            <span class="spacer"></span>
+            <span class="saved" id="doc-words">0 words</span>
+            <span class="saved" id="doc-saved">Saved</span>
+          </div>
+        </div>
+        <div class="find-bar" id="doc-find" hidden>
+          <input id="find-input" placeholder="Find in document" aria-label="Find">
+          <input id="find-replace" placeholder="Replace with" aria-label="Replace with">
+          <button class="tb" id="find-prev" title="Previous match">↑</button>
+          <button class="tb" id="find-next" title="Next match">↓</button>
+          <span class="find-count" id="find-count">0</span>
+          <button class="tb" id="find-one">Replace</button>
+          <button class="tb" id="find-all">Replace all</button>
+          <button class="tb back" id="find-close" title="Close find bar">✕</button>
+        </div>
+        <div class="doc-wrap">
+          <article class="page">
+            <div class="doc-meta" id="doc-meta"></div>
+            <h1 id="doc-title" contenteditable="true" spellcheck="true">Untitled document</h1>
+            <div id="doc-body" contenteditable="true" spellcheck="true"></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- SHEETS -->
+    <section class="view" id="view-sheets">
+      <div class="app-home on" id="sheets-home">
+        <div class="home-head">
+          <div>
+            <h2>Sheets</h2>
+            <p>Workbooks with formulas, tabs and charts. Charts can be dropped into Docs or Slides.</p>
+          </div>
+          <div class="home-actions">
+            <button class="tb" id="sheets-import">Import CSV</button>
+            <button class="tb" id="sheets-import-xlsx">Import Excel</button>
+            <button class="tb primary" id="sheets-new">+ New workbook</button>
+          </div>
+        </div>
+        <div class="file-grid" id="sheets-files"></div>
+      </div>
+
+      <div class="app-editor" id="sheets-editor">
+        <div class="ribbon">
+          <div class="ribbon-tabs" role="tablist" aria-label="Sheets ribbon">
+            <button class="rtab file-rtab" role="tab">File</button>
+            <button class="rtab on" data-rtab="home" role="tab" aria-selected="true">Home</button>
+            <button class="rtab" data-rtab="insert" role="tab" aria-selected="false">Insert</button>
+            <button class="rtab" data-rtab="view" role="tab" aria-selected="false">View</button>
+          </div>
+          <div class="ribbon-row">
+            <button class="tb back" id="sheets-back" title="All workbooks">‹ Files</button>
+            <input class="file-name" id="sheet-name" value="Untitled workbook" aria-label="Workbook name">
+            <span data-tab="home" class="sep"></span>
+            <button class="tb" id="sheet-sum" title="Sum the cells above" data-tab="home">Σ Sum</button>
+            <span data-tab="home" class="sep"></span>
+            <button class="tb" id="sheet-bold" title="Bold" data-tab="home"><b>B</b></button>
+            <button class="tb" id="sheet-italic" title="Italic" data-tab="home"><i>I</i></button>
+            <button class="tb" id="sheet-left" title="Align left" data-tab="home">⇤</button>
+            <button class="tb" id="sheet-center" title="Align centre" data-tab="home">⇔</button>
+            <button class="tb" id="sheet-right" title="Align right" data-tab="home">⇥</button>
+            <span data-tab="home" class="sep"></span>
+            <button class="tb" id="sheet-money" title="Currency format" data-tab="home">$</button>
+            <button class="tb" id="sheet-pct" title="Percent format" data-tab="home">%</button>
+            <select class="tb-sel" id="sheet-format" title="Number format" data-tab="home">
+              <option value="">General</option>
+              <option value="num">Number · 2 decimals</option>
+              <option value="int">Whole number</option>
+              <option value="money">Currency</option>
+              <option value="pct">Percent</option>
+              <option value="date">Date</option>
+            </select>
+            <label class="tb color" title="Cell fill colour">▨<input type="color" id="sheet-fill" value="#fff2a8"></label>
+            <select class="tb-sel" id="sheet-border" title="Cell borders">
+              <option value="">Borders…</option>
+              <option value="all">All borders</option>
+              <option value="out">Outline</option>
+              <option value="none">No borders</option>
+            </select>
+            <button class="tb" id="sheet-merge" title="Merge the selected cells into one">Merge</button>
+            <button class="tb" id="sheet-names" title="Name the selected range so formulas can use it">Names</button>
+            <button class="tb" id="sheet-plain" title="Clear the selection's formatting" data-tab="home">Clear format</button>
+            <button class="tb" id="sheet-cond" title="Colour cells that match a rule" data-tab="home">Conditional</button>
+            <span data-tab="home" class="sep"></span>
+            <button class="tb" id="sheet-grow-rows" title="Add ten more rows" data-tab="home">+10 rows</button>
+            <button class="tb" id="sheet-grow-cols" title="Add another column" data-tab="home">+ column</button>
+            <select class="tb-sel" id="sheet-struct" title="Insert or delete a row or column at the selection" data-tab="home">
+              <option value="">Rows &amp; columns…</option>
+              <option value="insert-row">Insert row above</option>
+              <option value="delete-row">Delete this row</option>
+              <option value="insert-col">Insert column left</option>
+              <option value="delete-col">Delete this column</option>
+            </select>
+            <span data-tab="home" class="sep"></span>
+            <button class="tb" id="sheet-sort-asc" title="Sort the selected rows by the first column, A→Z" data-tab="home">A→Z</button>
+            <button class="tb" id="sheet-sort-desc" title="Sort the selected rows by the first column, Z→A" data-tab="home">Z→A</button>
+            <button class="tb" id="sheet-export" title="Download this tab as CSV" data-tab="home">CSV</button>
+            <button class="tb" id="sheet-export-xlsx" title="Download the workbook as an Excel file" data-tab="home">XLSX</button>
+            <button class="tb" id="sheet-export-pdf" title="Save the sheet as a PDF" data-tab="home">PDF</button>
+
+            <span data-tab="insert" class="sep"></span>
+            <select class="tb-sel" id="chart-type" title="Chart type" data-tab="insert">
+              <option value="column">Column</option>
+              <option value="stacked">Stacked column</option>
+              <option value="bar">Bar</option>
+              <option value="line">Line</option>
+              <option value="area">Area</option>
+              <option value="pie">Pie</option>
+            </select>
+            <button class="tb" id="sheet-chart" title="Chart the selected range" data-tab="insert">+ Chart</button>
+            <button class="tb" id="sheet-to-docs" title="Send the selected range to a document" data-tab="insert">Range → Doc</button>
+
+            <span data-tab="view" class="sep"></span>
+            <button class="tb" id="sheet-freeze" title="Keep the first row in view while scrolling" data-tab="view">Freeze top row</button>
+            <button class="tb" id="sheet-freeze-col" title="Keep the first column in view while scrolling" data-tab="view">Freeze first column</button>
+            <span class="theme-switch" role="group" aria-label="Theme" data-tab="view">
+              <button data-theme-pref="light" title="Light">☀</button>
+              <button data-theme-pref="system" title="Match Windows">◐</button>
+              <button data-theme-pref="dark" title="Dark">☾</button>
+            </span>
+
+            <span class="spacer"></span>
+            <span class="saved" id="sheet-saved">Saved</span>
+          </div>
+        </div>
+        <div class="formula-bar">
+          <span class="ref" id="fx-ref">A1</span>
+          <span class="fx">fx</span>
+          <input id="fx-input" placeholder="A value, or =SUM(A1:A5), =ROUND(A1*1.2,2), =IF(A1>10,1,0)" spellcheck="false">
+        </div>
+        <div class="sheet-wrap">
+          <div class="sheet-card">
+            <table class="sheet" id="sheet" tabindex="0" aria-label="Spreadsheet grid"></table>
+          </div>
+        </div>
+        <div class="chart-strip" id="chart-strip" hidden></div>
+        <div class="sheet-tabs" id="sheet-tabs"></div>
+      </div>
+    </section>
+
+    <!-- SLIDES -->
+    <section class="view" id="view-slides">
+      <div class="app-home on" id="slides-home">
+        <div class="home-head">
+          <div>
+            <h2>Slides</h2>
+            <p>Decks with present mode, speaker notes and charts pulled straight from Sheets.</p>
+          </div>
+          <div class="home-actions">
+            <button class="tb primary" id="slides-new">+ New deck</button>
+          </div>
+        </div>
+        <div class="file-grid" id="slides-files"></div>
+      </div>
+
+      <div class="app-editor" id="slides-editor">
+        <div class="ribbon">
+          <div class="ribbon-tabs" role="tablist" aria-label="Slides ribbon">
+            <button class="rtab file-rtab" role="tab">File</button>
+            <button class="rtab on" data-rtab="home" role="tab" aria-selected="true">Home</button>
+            <button class="rtab" data-rtab="insert" role="tab" aria-selected="false">Insert</button>
+            <button class="rtab" data-rtab="view" role="tab" aria-selected="false">View</button>
+          </div>
+          <div class="ribbon-row">
+            <button class="tb back" id="slides-back" title="All decks">‹ Files</button>
+            <input class="file-name" id="deck-name" value="Untitled deck" aria-label="Deck name">
+            <span data-tab="home" class="sep"></span>
+            <button class="tb" id="slide-add" data-tab="home">+ New slide</button>
+            <button class="tb" id="slide-dup" data-tab="home">Duplicate</button>
+            <button class="tb" id="slide-up" title="Move slide up" data-tab="home">↑</button>
+            <button class="tb" id="slide-down" title="Move slide down" data-tab="home">↓</button>
+            <button class="tb" id="slide-del" data-tab="home">Delete</button>
+            <span data-tab="home" class="sep"></span>
+            <span class="saved" data-tab="home">Accent</span>
+            <span id="swatches" style="display:flex;gap:6px;align-items:center" data-tab="home"></span>
+            <span data-tab="home" class="sep"></span>
+            <label class="saved" for="slide-layout" data-tab="home">Layout</label>
+            <select class="tb-sel" id="slide-layout" title="Layout for this slide" data-tab="home">
+              <option value="content">Title and content</option>
+              <option value="title">Title slide</option>
+              <option value="section">Section</option>
+              <option value="blank">Blank</option>
+            </select>
+            <label class="saved" for="deck-theme" data-tab="home">Theme</label>
+            <select class="tb-sel" id="deck-theme" title="Theme for the whole deck" data-tab="home">
+              <option value="crown">Crown</option>
+              <option value="midnight">Midnight</option>
+              <option value="fjord">Fjord</option>
+              <option value="ember">Ember</option>
+            </select>
+            <button class="tb" id="slide-layout-all" title="Use the selected layout on every slide" data-tab="home">Apply to all</button>
+            <button class="tb" id="slide-master" title="Deck-wide background, text colour, title font and type scale" data-tab="home">Master…</button>
+
+            <span data-tab="home" class="sep"></span>
+            <button class="tb" id="slide-bold" title="Bold (Ctrl+B)"><b>B</b></button>
+            <button class="tb" id="slide-italic" title="Italic (Ctrl+I)"><i>I</i></button>
+            <button class="tb" id="slide-underline" title="Underline (Ctrl+U)"><u>U</u></button>
+            <select class="tb-sel" id="slide-size" title="Text size">
+              <option value="">Size</option>
+              <option value="16">16</option>
+              <option value="20">20</option>
+              <option value="24">24</option>
+              <option value="28">28</option>
+              <option value="36">36</option>
+              <option value="48">48</option>
+            </select>
+            <label class="tb color" title="Text colour">A<input type="color" id="slide-colour" value="#241f35"></label>
+            <button class="tb" id="slide-bullet" title="Bulleted list">• List</button>
+
+            <span data-tab="insert" class="sep"></span>
+            <button class="tb" id="slide-image" title="Place an image on this slide" data-tab="insert">Image</button>
+            <button class="tb" id="slide-img-del" hidden title="Remove the chart from this slide" data-tab="insert">Remove chart</button>
+            <button class="tb" id="slide-from-chart" title="Add a slide with a chart from Sheets" data-tab="insert">Chart from Sheets</button>
+            <button class="tb" id="slides-import-pptx" title="Open a .pptx and turn it into an editable deck" data-tab="insert">Import PPTX</button>
+
+            <span data-tab="view" class="sep"></span>
+            <button class="tb" id="slide-sorter" data-tab="view">Sorter</button>
+            <button class="tb" id="slide-numbers" data-tab="view" title="Show the slide number on the stage and in presentations">Slide numbers</button>
+            <select class="tb-sel" id="slide-transition" title="Transition when presenting" data-tab="view">
+              <option value="none">No transition</option>
+              <option value="fade">Fade</option>
+              <option value="slide">Slide</option>
+            </select>
+            <select class="tb-sel" id="slide-anim" title="Animate this slide when presenting" data-tab="view">
+              <option value="none">No animation</option>
+              <option value="fade">Fade in</option>
+              <option value="rise">Rise in</option>
+              <option value="zoom">Zoom in</option>
+            </select>
+            <button class="tb" id="slide-export-pdf" data-tab="view">PDF</button>
+            <button class="tb" id="slide-export-pptx" data-tab="view">PPTX</button>
+            <button class="tb" id="slide-export" data-tab="view">Download</button>
+            <span class="theme-switch" role="group" aria-label="Theme" data-tab="view">
+              <button data-theme-pref="light" title="Light">☀</button>
+              <button data-theme-pref="system" title="Match Windows">◐</button>
+              <button data-theme-pref="dark" title="Dark">☾</button>
+            </span>
+
+            <span class="spacer"></span>
+            <span class="saved" id="slide-count">1 slide</span>
+            <button class="tb primary" id="slide-present">Present</button>
+          </div>
+        </div>
+        <div class="slides-body">
+          <div class="thumbs" id="thumbs"></div>
+          <div class="stage">
+            <div class="slide">
+              <div class="slide-images" id="slide-images"></div>
+              <div id="slide-title" contenteditable="true" spellcheck="true"></div>
+              <img id="slide-img" class="slide-img" alt="" hidden>
+              <div id="slide-body" contenteditable="true" spellcheck="true"></div>
+              <div class="slide-number" id="slide-number" hidden></div>
+            </div>
+            <div class="master-panel" id="master-panel" hidden>
+              <div class="master-row">
+                <strong>Master</strong>
+                <label class="master-check"><input type="checkbox" id="master-bg-on"> Background</label>
+                <input type="color" id="master-bg" value="#fffdf8" disabled title="Master background">
+                <label class="master-check"><input type="checkbox" id="master-ink-on"> Text</label>
+                <input type="color" id="master-ink" value="#241f35" disabled title="Master text colour">
+              </div>
+              <div class="master-row">
+                <label for="master-font">Title font</label>
+                <select class="tb-sel" id="master-font">
+                  <option value="">Theme</option>
+                  <option value="serif">Serif</option>
+                  <option value="sans">Sans</option>
+                  <option value="mono">Mono</option>
+                </select>
+                <label for="master-title">Title</label>
+                <input type="range" id="master-title" min="70" max="140" step="5" value="100">
+                <output id="master-title-out">100%</output>
+                <label for="master-body">Body</label>
+                <input type="range" id="master-body" min="70" max="140" step="5" value="100">
+                <output id="master-body-out">100%</output>
+                <span class="spacer"></span>
+                <button class="tb" id="master-reset" type="button">Reset</button>
+                <button class="tb" id="master-close" type="button">Done</button>
+              </div>
+            </div>
+            <div class="notes builds">
+              <label for="slide-notes">Speaker notes</label>
+              <textarea id="slide-notes" rows="2" placeholder="Notes only you see while presenting…"></textarea>
+              <div class="build-panel">
+                <span class="build-title">Build — each element appears on click in Present</span>
+                <div id="build-list"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONNECTORS -->
+    <section class="view" id="view-connect">
+      <div class="connect">
+        <header class="connect-head">
+          <div>
+            <h2>Connectors</h2>
+            <p>Bring your own credentials. Quartet ships no keys, proxies nothing, and sends nothing until you press Send.</p>
+          </div>
+          <span class="connect-state" id="connect-state">Not configured</span>
+        </header>
+        <div class="connect-body">
+          <aside class="connect-list">
+            <button class="connect-app on" id="connect-discord" type="button">
+              <span class="connect-mark">D</span>
+              <span><b>Discord</b><small>Bot token or webhook</small></span>
+            </button>
+            <button class="connect-app" id="connect-slack" type="button">
+              <span class="connect-mark" style="background:#4a154b">#</span>
+              <span><b>Slack / Teams</b><small>Incoming webhook URL</small></span>
+            </button>
+            <button class="connect-app" id="connect-mail" type="button">
+              <span class="connect-mark" style="background:#2b579a">@</span>
+              <span><b>Email</b><small>Your own SMTP account</small></span>
+            </button>
+            <p class="connect-note">BYOC: use credentials from an app or webhook you control. They are stored in this profile on disk — never in a document, backup or build.</p>
+          </aside>
+          <section class="connect-pane" id="connect-pane-discord">
+            <div class="connect-card">
+              <h3>Credential</h3>
+              <p class="connect-hint">A bot token can list servers and channels and post as the bot. A channel webhook posts to one channel and needs no bot.</p>
+              <div class="connect-modes" role="group" aria-label="Credential type">
+                <button class="tb on" id="connect-mode-bot" type="button">Bot token</button>
+                <button class="tb" id="connect-mode-hook" type="button">Webhook</button>
+              </div>
+              <label class="connect-field" id="connect-token-row">
+                <span>Bot token</span>
+                <input id="connect-token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your bot token">
+              </label>
+              <label class="connect-field" id="connect-hook-row" hidden>
+                <span>Webhook URL</span>
+                <input id="connect-hook" type="password" autocomplete="off" spellcheck="false" placeholder="https://discord.com/api/webhooks/…">
+              </label>
+              <label class="connect-field">
+                <span>Label</span>
+                <input id="connect-label" spellcheck="false" placeholder="Optional, e.g. Design team">
+              </label>
+              <div class="connect-actions">
+                <button class="tb primary" id="connect-save" type="button">Save credential</button>
+                <button class="tb" id="connect-verify" type="button">Test connection</button>
+                <button class="tb" id="connect-forget" type="button">Forget</button>
+              </div>
+              <p class="connect-status" id="connect-status">Nothing saved yet.</p>
+            </div>
+            <div class="connect-card">
+              <h3>Send a message</h3>
+              <label class="connect-field" id="connect-guild-row">
+                <span>Server</span>
+                <select id="connect-guild"><option value="">Choose a server</option></select>
+              </label>
+              <label class="connect-field" id="connect-channel-row">
+                <span>Channel</span>
+                <select id="connect-channel"><option value="">Choose a channel</option></select>
+              </label>
+              <textarea id="connect-message" rows="4" placeholder="Message to post"></textarea>
+              <div class="connect-actions">
+                <button class="tb primary" id="connect-send" type="button" disabled>Send to Discord</button>
+                <button class="tb" id="connect-refresh" type="button">Refresh</button>
+              </div>
+              <p class="connect-status" id="connect-send-status">Save a credential first.</p>
+            </div>
+          </section>
+          <section class="connect-pane" id="connect-pane-slack" hidden>
+            <div class="connect-card">
+              <h3>Webhook</h3>
+              <p class="connect-hint">A Slack incoming webhook, a Microsoft Teams workflow URL, or any HTTPS endpoint that accepts JSON. The URL is the credential: it stays in this profile, never in a document, backup or build.</p>
+              <label class="connect-field">
+                <span>Webhook URL</span>
+                <input id="hook-url" type="password" autocomplete="off" spellcheck="false" placeholder="https://hooks.slack.com/services/…">
+              </label>
+              <label class="connect-field">
+                <span>Format</span>
+                <select id="hook-kind">
+                  <option value="slack">Slack incoming webhook</option>
+                  <option value="teams">Microsoft Teams workflow</option>
+                  <option value="generic">Other JSON endpoint</option>
+                </select>
+              </label>
+              <label class="connect-field">
+                <span>Label</span>
+                <input id="hook-label" spellcheck="false" placeholder="Optional, e.g. #design">
+              </label>
+              <div class="connect-actions">
+                <button class="tb primary" id="hook-save" type="button">Save webhook</button>
+                <button class="tb" id="hook-verify" type="button">Test connection</button>
+                <button class="tb" id="hook-forget" type="button">Forget</button>
+              </div>
+              <p class="connect-status" id="hook-status">Nothing saved yet.</p>
+            </div>
+            <div class="connect-card">
+              <h3>Send a message</h3>
+              <textarea id="hook-message" rows="4" placeholder="Message to post"></textarea>
+              <div class="connect-actions">
+                <button class="tb primary" id="hook-send" type="button" disabled>Send</button>
+              </div>
+              <p class="connect-status" id="hook-send-status">Save a webhook first.</p>
+            </div>
+          </section>
+          <section class="connect-pane" id="connect-pane-mail" hidden>
+            <div class="connect-card">
+              <h3>SMTP account</h3>
+              <p class="connect-hint">Sends through your own mail server, with no relay and no bundled key. The password is written to this profile's connector file and is never shown again, never put in a document and never included in a backup.</p>
+              <label class="connect-field">
+                <span>Server</span>
+                <input id="mail-host" spellcheck="false" placeholder="smtp.example.com">
+              </label>
+              <div class="connect-modes">
+                <label class="connect-field">
+                  <span>Port</span>
+                  <input id="mail-port" inputmode="numeric" placeholder="587">
+                </label>
+                <label class="connect-field">
+                  <span>Security</span>
+                  <select id="mail-security">
+                    <option value="starttls">STARTTLS (587)</option>
+                    <option value="tls">TLS (465)</option>
+                    <option value="none">None (25)</option>
+                  </select>
+                </label>
+              </div>
+              <label class="connect-field">
+                <span>Username</span>
+                <input id="mail-user" autocomplete="off" spellcheck="false" placeholder="you@example.com">
+              </label>
+              <label class="connect-field">
+                <span>Password</span>
+                <input id="mail-pass" type="password" autocomplete="off" spellcheck="false" placeholder="App password">
+              </label>
+              <label class="connect-field">
+                <span>From</span>
+                <input id="mail-from" spellcheck="false" placeholder="you@example.com">
+              </label>
+              <div class="connect-actions">
+                <button class="tb primary" id="mail-save" type="button">Save account</button>
+                <button class="tb" id="mail-verify" type="button">Test sign-in</button>
+                <button class="tb" id="mail-forget" type="button">Forget</button>
+              </div>
+              <p class="connect-status" id="mail-status">Nothing saved yet.</p>
+            </div>
+            <div class="connect-card">
+              <h3>Send an email</h3>
+              <label class="connect-field">
+                <span>To</span>
+                <input id="mail-send-to" spellcheck="false" placeholder="name@example.com">
+              </label>
+              <label class="connect-field">
+                <span>Subject</span>
+                <input id="mail-subject" placeholder="Subject">
+              </label>
+              <textarea id="mail-body" rows="5" placeholder="Message"></textarea>
+              <div class="connect-actions">
+                <button class="tb primary" id="mail-send" type="button" disabled>Send email</button>
+              </div>
+              <p class="connect-status" id="mail-send-status">Save an account first.</p>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- PHOTOS -->
+    <section class="view" id="view-photos">
+      <div class="photo">
+        <header class="photo-bar">
+          <span class="photo-brand">◉ Photos</span>
+          <button class="tb" id="photo-open" title="Open an image in a new tab">Open photo</button>
+          <button class="tb" id="photo-new" title="Start a blank canvas">New</button>
+          <button class="tb" id="photo-recent" title="Reopen a photo saved on this machine">Recent</button>
+          <span class="photo-name" id="photo-name">No photo open</span>
+          <span class="spacer"></span>
+          <span class="photo-saved" id="photo-saved">Nothing open</span>
+          <button class="tb" id="photo-undo" title="Undo (Ctrl+Z)">↶</button>
+          <button class="tb" id="photo-redo" title="Redo (Ctrl+Y)">↷</button>
+          <span class="photo-zoom" role="group" aria-label="Zoom">
+            <button id="photo-zoom-out" title="Zoom out">−</button>
+            <span id="photo-zoom-label">100%</span>
+            <button id="photo-zoom-in" title="Zoom in">+</button>
+            <button id="photo-fit" title="Fit the canvas in the window">Fit</button>
+          </span>
+          <button class="tb" id="photo-compare" title="Hold to see the photo without adjustments (backslash)">Compare</button>
+          <button class="tb primary" id="photo-export" title="Export a PNG or JPEG">Export</button>
+          <span class="theme-switch small" role="group" aria-label="Theme">
+            <button data-theme-pref="light" title="Light">☀</button>
+            <button data-theme-pref="system" title="Match Windows">◐</button>
+            <button data-theme-pref="dark" title="Dark">☾</button>
+          </span>
+        </header>
+        <div class="photo-tabs" id="photo-tabs" role="tablist" aria-label="Open photos" hidden></div>
+
+        <div class="photo-body">
+          <nav class="photo-tools" aria-label="Photo tools">
+            <button class="photo-tool on" data-tool="move" title="Select, move and resize layers (V)"><span>↖</span>Move</button>
+            <button class="photo-tool" data-tool="crop" title="Crop the canvas (C)"><span>⌗</span>Crop</button>
+            <button class="photo-tool" data-tool="adjust" title="Tone, colour and sharpness (A)"><span>☀</span>Adjust</button>
+            <button class="photo-tool" data-tool="filters" title="One-click looks (P)"><span>◐</span>Presets</button>
+            <button class="photo-tool" data-tool="text" title="Add and edit text (T)"><span>T</span>Text</button>
+            <button class="photo-tool" data-tool="shapes" title="Rectangles and ellipses (R / E)"><span>▭</span>Shapes</button>
+            <button class="photo-tool" data-tool="annotate" title="Arrows, step badges and redaction (N)"><span>➚</span>Annotate</button>
+            <button class="photo-tool" data-tool="brush" title="Draw with a brush (B)"><span>✎</span>Brush</button>
+            <button class="photo-tool" data-tool="pick" title="Sample a colour from the photo (I)"><span>⚲</span>Eyedropper</button>
+          </nav>
+
+          <div class="photo-stage" id="photo-stage">
+            <div class="photo-empty" id="photo-empty">
+              <h2>Open a photo to start</h2>
+              <p>Drag an image here or choose one from this computer. Each photo opens in its own tab and is saved to this machine as you edit.</p>
+              <button class="tb primary" id="photo-empty-open">Choose a photo</button>
+              <button class="tb" id="photo-resume" hidden>Reopen the last photo</button>
+            </div>
+            <canvas id="photo-canvas"></canvas>
+            <div class="photo-cropbar" id="photo-cropbar" hidden>
+              <select class="tb-sel" id="photo-crop-ratio" title="Crop shape">
+                <option value="free">Free</option>
+                <option value="original">Original</option>
+                <option value="1:1">1:1</option>
+                <option value="4:5">4:5</option>
+                <option value="3:2">3:2</option>
+                <option value="16:9">16:9</option>
+                <option value="9:16">9:16</option>
+              </select>
+              <span class="photo-crop-size" id="photo-crop-size">0 × 0 px</span>
+              <button class="tb primary" id="photo-crop-apply">Apply crop</button>
+              <button class="tb" id="photo-crop-cancel">Cancel</button>
+            </div>
+          </div>
+
+          <aside class="photo-inspector">
+            <div class="pp-scroll">
+              <section class="pp-sec" id="pp-tool-move">
+                <h3>Move &amp; arrange</h3>
+                <p class="pp-hint">Click a layer to select it, drag to move, use the handles to resize or rotate. Delete removes the selected layer.</p>
+                <div class="pp-btns">
+                  <button class="tb" id="photo-dup" title="Duplicate the selected layer (Ctrl+D)">Duplicate</button>
+                  <button class="tb" id="photo-flip-x" title="Flip the selected layer left to right">Flip ↔</button>
+                  <button class="tb" id="photo-flip-y" title="Flip the selected layer upside down">Flip ↕</button>
+                </div>
+                <div class="pp-btns" style="margin-top:6px">
+                  <button class="tb" id="photo-rotate-l" title="Turn the whole canvas a quarter left">⟲ Canvas</button>
+                  <button class="tb" id="photo-rotate-r" title="Turn the whole canvas a quarter right">⟳ Canvas</button>
+                  <button class="tb" id="photo-flatten" title="Bake every layer into one image">Flatten</button>
+                </div>
+              </section>
+
+              <section class="pp-sec" id="pp-tool-adjust" hidden>
+                <h3>Adjust</h3>
+                <p class="pp-hint" id="pp-adjust-target">Select a photo layer.</p>
+                <div class="pp-row"><label for="photo-adj-brightness">Brightness</label><input type="range" id="photo-adj-brightness" min="-100" max="100" value="0"><output id="photo-adj-brightness-v">0</output></div>
+                <div class="pp-row"><label for="photo-adj-contrast">Contrast</label><input type="range" id="photo-adj-contrast" min="-100" max="100" value="0"><output id="photo-adj-contrast-v">0</output></div>
+                <div class="pp-row"><label for="photo-adj-saturation">Saturation</label><input type="range" id="photo-adj-saturation" min="-100" max="100" value="0"><output id="photo-adj-saturation-v">0</output></div>
+                <div class="pp-row"><label for="photo-adj-hue">Hue</label><input type="range" id="photo-adj-hue" min="-180" max="180" value="0"><output id="photo-adj-hue-v">0</output></div>
+                <div class="pp-row"><label for="photo-adj-temperature">Temperature</label><input type="range" id="photo-adj-temperature" min="-100" max="100" value="0"><output id="photo-adj-temperature-v">0</output></div>
+                <div class="pp-row"><label for="photo-adj-vibrance">Vibrance</label><input type="range" id="photo-adj-vibrance" min="-100" max="100" value="0"><output id="photo-adj-vibrance-v">0</output></div>
+                <div class="pp-row"><label for="photo-adj-sharpen">Sharpen</label><input type="range" id="photo-adj-sharpen" min="0" max="100" value="0"><output id="photo-adj-sharpen-v">0</output></div>
+                <div class="pp-row"><label for="photo-adj-blur">Blur</label><input type="range" id="photo-adj-blur" min="0" max="100" value="0"><output id="photo-adj-blur-v">0</output></div>
+                <div class="pp-btns">
+                  <button class="tb primary" id="photo-auto" title="Set brightness and contrast from this photo">Auto</button>
+                  <button class="tb" id="photo-vignette" title="Add a vignette layer over the canvas">Vignette</button>
+                  <button class="tb" id="photo-reset-adj" title="Clear every adjustment on this layer">Reset</button>
+                </div>
+              </section>
+
+              <section class="pp-sec" id="pp-tool-filters" hidden>
+                <h3>Presets</h3>
+                <p class="pp-hint">Presets stack with your sliders — nothing is baked until you flatten or export.</p>
+                <div class="pp-presets" id="pp-presets"></div>
+              </section>
+
+              <section class="pp-sec" id="pp-tool-text" hidden>
+                <h3>Text</h3>
+                <div class="pp-btns"><button class="tb primary" id="photo-add-text">+ Add text</button></div>
+                <p class="pp-hint" style="margin-top:8px">Double-click a text layer on the canvas to edit it.</p>
+              </section>
+
+              <section class="pp-sec" id="pp-tool-shapes" hidden>
+                <h3>Shapes</h3>
+                <div class="pp-btns">
+                  <button class="tb" id="photo-add-rect">▭ Rectangle</button>
+                  <button class="tb" id="photo-add-ellipse">◯ Ellipse</button>
+                </div>
+              </section>
+
+              <section class="pp-sec" id="pp-tool-annotate" hidden>
+                <h3>Annotate</h3>
+                <div class="pp-row"><label for="photo-annot-color">Colour</label><input type="color" id="photo-annot-color" value="#e03131"></div>
+                <div class="pp-btns">
+                  <button class="tb primary" id="photo-arrow">➚ Arrow</button>
+                  <button class="tb" id="photo-badge" title="A numbered step marker; numbers count up">① Step</button>
+                  <button class="tb" id="photo-redact" title="Drag a box over anything private">▦ Redact</button>
+                </div>
+                <p class="pp-hint" style="margin-top:8px">Redact: choose it, then drag a box over the detail. Those pixels become a pixelated patch that exports with the image.</p>
+              </section>
+
+              <section class="pp-sec" id="pp-tool-pick" hidden>
+                <h3>Eyedropper</h3>
+                <div class="pp-row"><label for="photo-pick-target">Use for</label>
+                  <select id="photo-pick-target">
+                    <option value="text">Text colour</option>
+                    <option value="brush">Brush colour</option>
+                    <option value="shape">Shape fill</option>
+                    <option value="annot">Annotation colour</option>
+                  </select>
+                </div>
+                <div class="pp-row"><label>Last pick</label><span class="pp-swatch" id="photo-pick-swatch"></span></div>
+                <p class="pp-hint">Click the photo to sample the colour under the pointer.</p>
+              </section>
+
+              <section class="pp-sec" id="pp-tool-brush" hidden>
+                <h3>Brush</h3>
+                <div class="pp-row"><label for="photo-brush-color">Colour</label><input type="color" id="photo-brush-color" value="#f2c35b"></div>
+                <div class="pp-row"><label for="photo-brush-size">Size</label><input type="range" id="photo-brush-size" min="1" max="80" value="8"><output id="photo-brush-size-v">8</output></div>
+                <p class="pp-hint">Draw on the canvas. Strokes become layers you can move or delete with the Move tool.</p>
+              </section>
+
+              <section class="pp-sec" id="pp-text-props" hidden>
+                <h3>Selected text</h3>
+                <div class="pp-row"><label for="photo-font">Font</label><select id="photo-font"></select></div>
+                <div class="pp-row"><label for="photo-font-size">Size</label><input type="number" id="photo-font-size" min="6" max="400" step="1"></div>
+                <div class="pp-row"><label for="photo-text-color">Colour</label><input type="color" id="photo-text-color" value="#ffffff"></div>
+                <div class="pp-btns"><button class="tb" id="photo-text-bold" title="Bold"><b>B</b></button><button class="tb" id="photo-text-italic" title="Italic"><i>I</i></button></div>
+              </section>
+
+              <section class="pp-sec" id="pp-shape-props" hidden>
+                <h3>Selected shape</h3>
+                <div class="pp-row"><label for="photo-shape-fill">Fill</label><input type="color" id="photo-shape-fill" value="#f2c35b"></div>
+                <div class="pp-row"><label for="photo-shape-stroke">Stroke</label><input type="color" id="photo-shape-stroke" value="#241f35"></div>
+                <div class="pp-row"><label for="photo-shape-width">Width</label><input type="range" id="photo-shape-width" min="0" max="30" value="0"><output id="photo-shape-width-v">0</output></div>
+              </section>
+
+              <section class="pp-sec" id="pp-image-props" hidden>
+                <h3>Selected photo</h3>
+                <p class="pp-hint" id="pp-image-name">Photo layer</p>
+                <div class="pp-row"><label for="photo-straighten">Straighten</label><input type="range" id="photo-straighten" min="-15" max="15" value="0"><output id="photo-straighten-v">0°</output></div>
+                <div class="pp-btns"><button class="tb" id="photo-revert" title="Throw away every edit and reload the file you opened">Revert to original</button></div>
+              </section>
+
+              <section class="pp-sec">
+                <h3>Layer opacity</h3>
+                <div class="pp-row"><label for="photo-opacity">Opacity</label><input type="range" id="photo-opacity" min="0" max="100" value="100"><output id="photo-opacity-v">100</output></div>
+              </section>
+
+              <section class="pp-sec">
+                <h3>Layers</h3>
+                <div class="pp-layers" id="pp-layers"></div>
+              </section>
+
+              <section class="pp-sec">
+                <h3>Canvas</h3>
+                <p class="pp-hint" id="photo-size">No canvas</p>
+                <div class="pp-row"><label for="photo-bg">Background</label><input type="color" id="photo-bg" value="#ffffff"></div>
+                <div class="pp-btns"><button class="tb" id="photo-transparent">Transparent</button></div>
+              </section>
+
+              <section class="pp-sec">
+                <h3>Send</h3>
+                <div class="pp-btns">
+                  <button class="tb" id="photo-copy" title="Copy the flattened image to the clipboard">Copy image</button>
+                  <button class="tb" id="photo-to-docs" title="Insert this image into a document">To Docs</button>
+                  <button class="tb" id="photo-to-slides" title="Add this image to a deck">To Slides</button>
+                </div>
+                <p class="pp-hint" style="margin-top:8px">Exported files carry no camera metadata, including GPS.</p>
+              </section>
+            </div>
+          </aside>
+        </div>
+        <input type="file" id="photo-file" accept="image/*" hidden>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="present" id="present">
+  <div class="slide">
+    <div class="slide-images" id="present-images"></div>
+    <div id="present-title"></div>
+    <img id="present-img" class="slide-img" alt="" hidden>
+    <div id="present-body"></div>
+    <div class="slide-number" id="present-number" hidden></div>
+  </div>
+  <div class="hint">Click or → for the next build · ← → to move · Esc to exit</div>
+  <div class="counter" id="present-count"></div>
+</div>
+
+<div class="sorter" id="sorter">
+  <div class="sorter-head">
+    <strong>All slides</strong>
+    <button class="tb" id="sorter-close">Close</button>
+  </div>
+  <div class="sorter-grid" id="sorter-grid"></div>
+</div>
+
+<div class="backstage" id="backstage" hidden>
+  <div class="bs-shell">
+    <header class="bs-head">
+      <div>
+        <div class="bs-app" id="bs-app">Quartet Docs</div>
+        <div class="bs-file" id="bs-file">Nothing open</div>
+      </div>
+      <button class="tb" id="bs-close">Close</button>
+    </header>
+    <div class="bs-body">
+      <nav class="bs-nav" id="bs-nav"></nav>
+      <section class="bs-pane">
+        <h3 id="bs-title">Recent</h3>
+        <div class="bs-list" id="bs-list"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="palette" id="palette" hidden>
+  <div class="palette-box" role="dialog" aria-modal="true" aria-label="Command search">
+    <input id="palette-input" placeholder="Tell me what you want to do…" aria-label="Command search" autocomplete="off" spellcheck="false">
+    <div class="palette-list" id="palette-list" role="listbox"></div>
+    <div class="palette-foot">
+      <span>↑ ↓ to move · Enter to run · Esc to close</span>
+      <kbd>Ctrl K</kbd>
+    </div>
+  </div>
+</div>
+
+<div class="palette gsearch" id="gsearch" hidden>
+  <div class="palette-box" role="dialog" aria-modal="true" aria-label="Search every file">
+    <input id="gsearch-input" placeholder="Search every document, workbook and deck…" aria-label="Search every file" autocomplete="off" spellcheck="false">
+    <div class="palette-list" id="gsearch-list" role="listbox"></div>
+    <div class="palette-foot">
+      <span>Type to search · Enter opens the first match · Esc closes</span>
+      <kbd>Ctrl Shift F</kbd>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="js/shared.js"></script>
+<script src="js/zip.js"></script>
+<script src="js/pptx.js"></script>
+<script src="js/home.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/bridge.js"></script>
+<script src="js/docs.js"></script>
+<script src="js/sheets.js"></script>
+<script src="js/slides.js"></script>
+<script src="js/connectors.js"></script>
+<script src="vendor/fabric.min.js"></script>
+<script src="js/photos.js"></script>
+</body>
+</html>

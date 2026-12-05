@@ -1,0 +1,78 @@
+"use strict";
+
+const { contextBridge, ipcRenderer } = require("electron");
+
+/* The page only gets these things: it can ask for another app window, be told
+   to open a file, learn that it's running on the desktop, keep automatic
+   backups on disk (the renderer's own storage is too small for them), and save
+   photo projects — which hold image data — as files beside those backups. No
+   Node access reaches the UI. */
+
+contextBridge.exposeInMainWorld("desktop", {
+  isDesktop: true,
+  platform: process.platform,
+  openApp(appName, fileId){
+    ipcRenderer.send("quartet:open-app", { app: String(appName || ""), fileId: fileId || null });
+  },
+  onOpenFile(callback){
+    ipcRenderer.on("quartet:open-file", (event, fileId) => callback(fileId));
+  },
+  backups: {
+    save(payload){ return ipcRenderer.invoke("quartet:backup-save", payload); },
+    list(){ return ipcRenderer.invoke("quartet:backup-list"); },
+    read(name){ return ipcRenderer.invoke("quartet:backup-read", String(name || "")); }
+  },
+  photos: {
+    save(id, project){ return ipcRenderer.invoke("quartet:photo-save", { id: String(id || ""), project }); },
+    list(){ return ipcRenderer.invoke("quartet:photo-list"); },
+    read(id){ return ipcRenderer.invoke("quartet:photo-read", String(id || "")); },
+    remove(id){ return ipcRenderer.invoke("quartet:photo-remove", String(id || "")); }
+  },
+  /* BYOC connectors. The renderer never sees the credential: main holds it and
+     performs the request, so no token can reach a document or a console log. */
+  connectors: {
+    read(){ return ipcRenderer.invoke("quartet:connector-read"); },
+    save(payload){ return ipcRenderer.invoke("quartet:connector-save", payload || {}); },
+    clear(){ return ipcRenderer.invoke("quartet:connector-clear"); },
+    verify(){ return ipcRenderer.invoke("quartet:discord-verify"); },
+    guilds(){ return ipcRenderer.invoke("quartet:discord-guilds"); },
+    channels(guildId){ return ipcRenderer.invoke("quartet:discord-channels", String(guildId || "")); },
+    send(payload){ return ipcRenderer.invoke("quartet:discord-send", payload || {}); }
+  },
+  /* Slack-compatible / generic JSON webhooks. Same model as Discord: the URL
+     stays in the main process and the renderer only names the action. */
+  hooks: {
+    read(){ return ipcRenderer.invoke("quartet:webhook-read"); },
+    save(payload){ return ipcRenderer.invoke("quartet:webhook-save", payload || {}); },
+    clear(){ return ipcRenderer.invoke("quartet:webhook-clear"); },
+    verify(){ return ipcRenderer.invoke("quartet:webhook-verify"); },
+    send(payload){ return ipcRenderer.invoke("quartet:webhook-send", payload || {}); }
+  },
+  /* Email over the user's own SMTP server. Like the other connectors, the
+     password stays in the main process and the renderer only names the action. */
+  mail: {
+    read(){ return ipcRenderer.invoke("quartet:mail-read"); },
+    save(payload){ return ipcRenderer.invoke("quartet:mail-save", payload || {}); },
+    clear(){ return ipcRenderer.invoke("quartet:mail-clear"); },
+    verify(){ return ipcRenderer.invoke("quartet:mail-verify"); },
+    send(payload){ return ipcRenderer.invoke("quartet:mail-send", payload || {}); }
+  },
+  /* Real PDF export: the renderer builds the print page, the shell prints it. */
+  pdf: {
+    save(payload){ return ipcRenderer.invoke("quartet:pdf-save", payload || {}); }
+  },
+  /* Excel import: the shell expands the .xlsx container and returns its XML. */
+  xlsx: {
+    pick(){ return ipcRenderer.invoke("quartet:xlsx-pick"); }
+  },
+  /* PowerPoint import: same container trick, plus media as data URLs. */
+  pptx: {
+    pick(){ return ipcRenderer.invoke("quartet:pptx-pick"); }
+  },
+  /* Per-file snapshots on disk, newest ten. */
+  versions: {
+    save(id, data){ return ipcRenderer.invoke("quartet:version-save", { id: String(id || ""), data }); },
+    list(id){ return ipcRenderer.invoke("quartet:version-list", String(id || "")); },
+    read(id, name){ return ipcRenderer.invoke("quartet:version-read", { id: String(id || ""), name: String(name || "") }); }
+  }
+});

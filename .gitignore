@@ -1,0 +1,19 @@
+# Runtime and build output
+/node_modules/
+/dist/
+
+# Local agent/tool state
+/.freebuff/
+/.cloud-attachments/
+
+# Local environment and smoke artifacts
+.env
+.env.*
+*.log
+__smoke.*
+
+# lore:start
+/.lore/
+.claude/settings.local.json
+/.agents/mcp.json
+# lore:end

@@ -1,0 +1,23 @@
+{
+  "name": "quartet-office",
+  "productName": "Quartet Office",
+  "version": "2.4.1",
+  "private": true,
+  "description": "Docs, Sheets, Slides and Photos as desktop apps that keep everything on this machine, plus BYOC Discord, Slack and Teams connectors.",
+  "author": "Quartet Office",
+  "main": "desktop/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/zip.test.js",
+    "docs": "electron . --app=docs",
+    "sheets": "electron . --app=sheets",
+    "slides": "electron . --app=slides",
+    "photos": "electron . --app=photos",
+    "package": "node desktop/package-apps.js",
+    "shortcuts": "powershell -NoProfile -ExecutionPolicy Bypass -File desktop/make-shortcuts.ps1"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  }
+}
