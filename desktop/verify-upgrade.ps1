@@ -260,7 +260,8 @@ function Find-UiElement {
     $control)
   $elements = $Window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
   foreach ($element in $elements) {
-    if ($element.Current.Name -like $NameLike) { return $element }
+    # NSIS keeps hidden page controls in the tree; only the active page counts.
+    if ($element.Current.Name -like $NameLike -and -not $element.Current.IsOffscreen) { return $element }
   }
   return $null
 }
@@ -354,11 +355,32 @@ function Install-Interactive {
   if ($action.Current.Name -like "*Install*") {
     Invoke-UiElement $action
     Write-Host "[interactive] install started; waiting for Finish"
-    try {
-      $finish = Wait-Button $window @("Finish") 180
-    } catch {
+    $finish = $null
+    $clicks = 0
+    $deadline = (Get-Date).AddSeconds(180)
+    while ((Get-Date) -lt $deadline) {
+      if ($process.HasExited) { throw ("The setup exited before Finish with " + $process.ExitCode) }
+      $current = Get-SetupWindow $process.Id
+      if ($null -eq $current) { Start-Sleep -Milliseconds 500; continue }
+      $finish = Find-UiElement $current "Button" "*Finish*"
+      if ($null -ne $finish) { break }
+      $retry = Find-UiElement $current "Button" "*Install*"
+      if ($null -ne $retry -and $clicks -lt 5) {
+        Write-Host ("[interactive] Install still present, enabled=" + $retry.Current.IsEnabled + "; attempt " + ($clicks + 1))
+        if ($retry.Current.IsEnabled) {
+          Invoke-UiElement $retry
+          $clicks++
+        }
+      }
+      Start-Sleep -Milliseconds 2000
+    }
+    if ($null -eq $finish) {
       Write-UiDiagnostics $process
-      throw
+      foreach ($app in $legacyApps) {
+        $log = Join-Path (Join-Path $fixtureRoot $app.Key) "invoked.txt"
+        Write-Host ("[debug] " + $app.Label + " stub log: " + $(if (Test-Path $log) { (Get-Content $log -Raw).Trim() } else { "missing" }))
+      }
+      throw "The interactive setup never reached Finish."
     }
   } else {
     $finish = $action
