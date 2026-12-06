@@ -284,6 +284,9 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   unpacked through `extraResources` (`resources/icons/`).
 - **`signExecutable: false`** keeps icon/version editing while skipping signing.
   Do not go back to `signAndEditExecutable: false` or the exe loses its icon.
+- **CI must not publish.** Both builders pass `publish: "never"`; without it
+  electron-builder treats CI as an implicit publish and fails for a missing
+  `GH_TOKEN`, even though the job only wants local build output.
 - **Installers are a separate target.** `npm run installer` builds NSIS setups
   into `dist/installers/<key>/`; `npm run package` still makes portables. The
   clean-runner check is `.github/workflows/installers.yml` +

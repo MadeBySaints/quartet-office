@@ -25,6 +25,9 @@ async function packageInstaller(key){
 
   await build({
     projectDir: ROOT,
+    /* CI is not a publishing request. Without this electron-builder treats the
+       CI environment as an implicit publish and fails when GH_TOKEN is absent. */
+    publish: "never",
     targets: Platform.WINDOWS.createTarget(["nsis"], Arch.x64),
     config: {
       appId: "com.quartet." + key,

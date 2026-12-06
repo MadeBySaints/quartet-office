@@ -25,6 +25,9 @@ async function packageApp(key){
 
   await build({
     projectDir: ROOT,
+    /* CI builds are not releases. Without this electron-builder treats the CI
+       environment as an implicit publish and fails when GH_TOKEN is absent. */
+    publish: "never",
     targets: Platform.WINDOWS.createTarget(["portable"], Arch.x64),
     config: {
       appId: "com.quartet." + key,

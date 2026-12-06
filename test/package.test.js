@@ -79,6 +79,11 @@ test("the clean-runner workflow verifies all five installers and marks the card"
   assert.match(workflow, /dueComplete = \$true/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
 
+  ["package-apps.js", "package-installers.js"].forEach(file => {
+    const builder = fs.readFileSync(path.join(ROOT, "desktop", file), "utf8");
+    assert.match(builder, /publish: "never"/, file + " must not publish from CI");
+  });
+
   const verifier = fs.readFileSync(path.join(ROOT, "desktop", "verify-installers.ps1"), "utf8");
   Object.values(APPS).forEach(label => {
     assert.ok(verifier.includes('Label = "' + label + '"'), label + " must be installed and launched");

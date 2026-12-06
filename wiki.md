@@ -313,6 +313,10 @@ run the workflow marks the BoardHydra installer card complete. The verifier
 refuses to run without `CI=true`, so it cannot rewrite a developer's real
 shortcuts or profile.
 
+Both builders pass `publish: "never"`. CI has no `GH_TOKEN`, and electron-builder
+otherwise treats the CI environment as an implicit publish request and fails
+after creating the artifacts.
+
 `npm run package` → `desktop/package-apps.js` → for each key `office|docs|sheets|slides|photos`:
 
 1. Spawn `node desktop/package-apps.js --single <key>` (electron-builder cannot
