@@ -132,6 +132,16 @@ test("startup resumes the last program or the chosen Docs landing", () => {
   assert.match(shared, /APPS\.forEach\(app => items\.unshift/, "the palette must jump to every program");
 });
 
+test("connector credentials are encrypted at rest and legacy files migrate", () => {
+  const main = fs.readFileSync(path.join(ROOT, "desktop", "main.js"), "utf8");
+  assert.match(main, /safeStorage\.encryptString/, "credentials must use the OS keystore");
+  assert.match(main, /safeStorage\.decryptString/);
+  assert.match(main, /CONNECTOR_STORE/);
+  assert.match(main, /fs\.renameSync\(temp, CONNECTOR_FILE\)/, "the encrypted replacement must be atomic");
+  assert.match(main, /SMOKE_CONNECTORS_MIGRATION/, "the smoke must exercise a legacy plaintext file");
+  assert.match(main, /connectors\.encrypted/, "the smoke must assert the raw file is encrypted");
+});
+
 test("the clean-runner workflow verifies the installer and marks the card", () => {
   const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "installers.yml"), "utf8");
   assert.match(workflow, /runs-on: windows-latest/);

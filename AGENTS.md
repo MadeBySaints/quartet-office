@@ -41,8 +41,9 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
    itself, and Quartet ships no API keys. The Discord and Slack/webhook
    connectors use credentials the user pastes into their own profile —
    `%APPDATA%\Quartet Office\connectors.json`, written only by `desktop/main.js`.
-   Never put a token or webhook URL in the renderer, a document, a backup, a
-   build or this repository.
+   The file is an OS-encrypted envelope (`safeStorage`/DPAPI); a legacy plaintext
+   file is migrated on first read and never copied back. Never put a token or
+   webhook URL in the renderer, a document, a backup, a build or this repository.
 2. **Do not move the profile.** `desktop/main.js` sets
    `userData = %APPDATA%\Quartet Office`. Users' documents live there. Changing
    it orphans their data.
@@ -131,7 +132,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 96 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, single-app packaging and installer CI
+npm test                  # node:test — 97 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, single-app packaging and installer CI
 npm start                 # the app: one window with program tabs
 npm run package           # build the portable exe (~2 min)
 npm run installer         # build the per-user NSIS installer (~3 min)
@@ -220,9 +221,12 @@ toggle a header with their own undo, the DOCX writer emits page setup, header,
 footer, numbered lists, a merged/styled table and an image, and a sample DOCX
 imports with heading, bold run, list, table and picture. The result is written
 as `__smoke.docx` in the scratch profile for LibreOffice/python-docx),
-`SMOKE_CONNECTORS {"desktopApi":true,"noCred":true,"view":true,"tokenField":true,"saved":true,"redacted":true,"hasSecret":true,"cleared":true}`
-(the connector view mounts, a credential is written and read back without the
-secret, and a send with no credential fails instead of pretending to work),
+`SMOKE_CONNECTORS_MIGRATION {"read":true,"encrypted":true}` and
+`SMOKE_CONNECTORS {"desktopApi":true,"noCred":true,"view":true,"tokenField":true,"saved":true,"redacted":true,"hasSecret":true,"encrypted":true,"cleared":true}`
+(a legacy plaintext credential migrates to the encrypted envelope, the raw file
+contains neither the token nor a plaintext object, the connector view mounts, a
+credential is written and read back without the secret, clear works, and a send
+with no credential fails instead of pretending to work),
 `SMOKE_MAIL {"desktopApi":true,"noCred":true,"rejected":true,"saved":true,"redacted":true,"host":"127.0.0.1","readBack":true,"sent":true,"cleared":true,"gone":true,"delivered":true,"deliveredMessage":true}`
 (an invalid account is refused, a saved one reads back without its password, a
 message is actually sent through a loopback SMTP server that records it —
@@ -507,10 +511,13 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   on `window.desktop.connectors`; `desktop/main.js` holds the credential and
   fetches only `https://discord.com/api/v10` (bot mode) or the saved webhook URL.
   The renderer never receives the token, so it cannot log it or store it.
-- **The connector credential is not in a backup.** `connectors.json` lives in
-  the profile beside `backups\` and `photos\`, is written with mode 0600, and is
-  deliberately absent from `collectBackup()` — restoring documents must not move
-  a key between machines.
+- **Connector credentials are encrypted at rest.** `connectors.json` is an
+  envelope `{app:"quartet-connectors",version:2,payload:<base64>}` whose payload
+  is encrypted by Electron `safeStorage` (DPAPI on Windows). A plaintext file
+  from an older build is migrated on first read with a temp-file write and atomic
+  rename; if encryption or the write fails, leave the old file untouched and do
+  not use it. The envelope is deliberately absent from `collectBackup()` —
+  restoring documents must not move a key between machines.
 - **Smoke uses `connectors-smoke.json`.** `--smoke` points `CONNECTOR_FILE` at a
   separate file and deletes it, so a test can never overwrite a real credential.
   Keep that split when adding another connector.

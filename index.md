@@ -31,7 +31,7 @@ Quartet Office/
 ├─ package-lock.json
 ├─ AGENTS.md · index.md · wiki.md
 ├─ js/                        Renderer (no build step, loaded in order by index.html)
-├─ test/*.test.js             node:test suites: 96 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, single-app packaging, installer CI
+├─ test/*.test.js             node:test suites: 97 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, single-app packaging, installer CI
 ├─ .github/workflows/checks.yml  CI: syntax, tests, portable artifact
 ├─ .github/workflows/installers.yml  CI: the installer on a clean runner; marks the installer card
 ├─ vendor/fabric.min.js       Fabric.js 7.4.0 UMD (MIT) — Photos canvas engine
@@ -84,7 +84,7 @@ and precede any import/export.
 | `desktop/asset-path.js` | `serveAsset(root, url)` / `resolveAsset(root, pathname)`: the one containment check and file responder behind `quartet://`, shared with `npm test` and `--smoke` |
 | `desktop/smoke-sheets.js` | Self-contained renderer probe for the Sheets cards (frozen/rule/chart import, undo/redo for widths/heights/sort/freeze/rules/names, validation and export XML); stringified and run by `desktop/main.js --smoke` |
 | `desktop/smoke-slides.js` | Self-contained renderer probe for the Slides cards (layout overrides, tables, PPTX timing/table XML, themed grouped import); the presenter and PDF probes live in `desktop/main.js` |
-| `desktop/main.js` | Window host. `quartet://` privileged protocol serving the project root, MIME table, per-app `BrowserWindow`s with icon and title, menu (Ctrl+0..4), `quartet:open-app` / `quartet:open-file` IPC, command-line document opening (`quartet:open-associated` for `.docx`/`.xlsx`/`.pptx`), packaged identity from `resources/quartet-app.json`, shared `userData`, single-instance lock + `second-instance` forwarding, automatic-backup IPC (`quartet:backup-save/list/read`), photo-project IPC (`quartet:photo-save/list/read/remove/prune/pin`, ten unpinned plus pinned in `<userData>\photos`), connector IPC (`quartet:connector-*`, `quartet:discord-*`; secret in `<userData>\connectors.json`), document import IPC (`quartet:xlsx-pick`, `quartet:pptx-pick`, `quartet:pdf-import`), presenter IPC (`quartet:presenter-open/close`), mail IPC (`quartet:mail-*`, a `net`/`tls` SMTP client), `--smoke` harness |
+| `desktop/main.js` | Window host. `quartet://` privileged protocol serving the project root, MIME table, per-app `BrowserWindow`s with icon and title, menu (Ctrl+0..4), `quartet:open-app` / `quartet:open-file` IPC, command-line document opening (`quartet:open-associated` for `.docx`/`.xlsx`/`.pptx`), packaged identity from `resources/quartet-app.json`, shared `userData`, single-instance lock + `second-instance` forwarding, automatic-backup IPC (`quartet:backup-save/list/read`), photo-project IPC (`quartet:photo-save/list/read/remove/prune/pin`, ten unpinned plus pinned in `<userData>\photos`), connector IPC (`quartet:connector-*`, `quartet:discord-*`; secret in the OS-encrypted `<userData>\connectors.json` envelope), document import IPC (`quartet:xlsx-pick`, `quartet:pptx-pick`, `quartet:pdf-import`), presenter IPC (`quartet:presenter-open/close`), mail IPC (`quartet:mail-*`, a `net`/`tls` SMTP client), `--smoke` harness |
 | `desktop/preload.js` | `contextBridge` → `window.desktop = { isDesktop, platform, openApp(app, fileId), onOpenFile(cb), onOpenAssociated(cb), backups, photos, connectors, hooks, mail, presenter, pdf, xlsx, pptx, versions }` — no Node beyond these |
 | `desktop/package-config.js` | One `APP` / `FILES` / `ASSOCIATIONS` manifest shared by both Windows targets, so the portable and installer builds cannot drift |
 | `desktop/package-apps.js` | Builds the one portable exe into `dist/office/`; `win.icon`; `extraResources` (icons); the shared `files` list for the asar |
@@ -153,7 +153,7 @@ still works, it just cannot reopen yesterday's photo.
 | Backup file | Rail → **Back up** → `quartet-office-YYYY-MM-DD.json` (downloaded) |
 | Automatic backups (last 7) | `%APPDATA%\Quartet Office\backups\quartet-<timestamp>.json` — written by the shell once a day; restore from File → Back up |
 | Photo projects (10 unpinned + pinned) | `%APPDATA%\Quartet Office\photos\<id>.json` + `<id>.meta` — written by the shell from `js/photos.js`; an 11th save asks before pruning, pinned projects are never pruned, and Recent can export/import project JSON |
-| Connector credentials (BYOC) | `%APPDATA%\Quartet Office\connectors.json` (mode 0600) — written only by `desktop/main.js`; never included in a backup |
+| Connector credentials (BYOC) | `%APPDATA%\Quartet Office\connectors.json` — OS-encrypted `safeStorage` envelope (DPAPI on Windows), mode 0600; legacy plaintext migrates on first read; written only by `desktop/main.js`; never included in a backup |
 | Version snapshots (last 10 per file) | `%APPDATA%\Quartet Office\versions\<file id>\<timestamp>.json` — written through IPC at most every 5 minutes; restore from File → Version history |
 | Restore | Rail → **Restore** → pick that JSON (replaces everything) |
 
@@ -244,7 +244,7 @@ Backups contain `{ app: "quartet-office", version: 2, files: [{ meta, data }] }`
 
 <!-- lore:start -->
 <!-- lore:managed -->
-_Generated by Lore on 6 Dec 2026 · 47 files · 26075 lines_
+_Generated by Lore on 6 Dec 2026 · 47 files · 26393 lines_
 
 ## Start here
 
@@ -269,11 +269,11 @@ _Generated by Lore on 6 Dec 2026 · 47 files · 26075 lines_
 ## Git
 
 - Branch `main`
-- `509f694` Merge branch 'feat/tab-resume-upgrade' · 6 Dec 2026
-- `c56da3c` Cover the old launcher and silent upgrades · 6 Dec 2026
-- `3e26091` Resume the last tab and offer the 2.4.1 cleanup · 6 Dec 2026
-- `90bbde2` Wait for the packaged GUI smoke in CI · 6 Dec 2026
-- `2e3f491` Merge branch 'feat/single-app-tabs' · 6 Dec 2026
+- `b11c43c` Fix Photos masks after reopening a project · 6 Dec 2026
+- `d6e107c` Prove the upgrade leaves both shortcuts · 6 Dec 2026
+- `5432d2a` Record BoardHydra card tags for commit pinning · 6 Dec 2026
+- `8977740` Merge branch 'feat/upgrade-fixture' · 6 Dec 2026
+- `343aa89` Drive the upgrade page by header and IDOK · 6 Dec 2026
 
 ## Languages
 
@@ -286,22 +286,22 @@ _Generated by Lore on 6 Dec 2026 · 47 files · 26075 lines_
 
 ## Layout
 
-- `js/` — 16 files, 13826 lines
-- `desktop/` — 11 files, 4198 lines
-- `root files` — 11 files, 7244 lines
-- `test/` — 7 files, 646 lines
+- `js/` — 16 files, 13869 lines
+- `desktop/` — 11 files, 4427 lines
+- `root files` — 11 files, 7271 lines
+- `test/` — 7 files, 665 lines
 - `.github/` — 2 files, 161 lines
 
 ## Recently changed
 
+- `js/photos.js` — today
+- `desktop/verify-upgrade.ps1` — today
 - `test/package.test.js` — today
+- `.github/workflows/installers.yml` — today
 - `js/shared.js` — today
 - `.github/workflows/checks.yml` — today
 - `desktop/main.js` — today
 - `desktop/package-config.js` — today
-- `index.html` — today
-- `js/bridge.js` — today
-- `package-lock.json` — today
 
 ## Sessions
 

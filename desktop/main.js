@@ -6,7 +6,7 @@
    tab strip. Launching the shortcut while Quartet is already running forwards
    the request to the running process instead of starting a second copy. */
 
-const { app, BrowserWindow, Menu, ipcMain, protocol, shell, dialog, session } = require("electron");
+const { app, BrowserWindow, Menu, ipcMain, protocol, shell, dialog, session, safeStorage } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const zlib = require("node:zlib");
@@ -66,6 +66,72 @@ function onCall(channel, fn){
    A smoke run uses a separate file and deletes it, so a test can never touch a
    real credential. */
 const CONNECTOR_FILE = path.join(PROFILE, smoke ? "connectors-smoke.json" : "connectors.json");
+const CONNECTOR_STORE = "quartet-connectors";
+const CONNECTOR_STORE_VERSION = 2;
+
+/* The credential file is an envelope around an OS-encrypted payload. The OS
+   keystore (DPAPI on Windows) owns the key, so copying the file to another
+   machine or account does not reveal a token. Legacy plaintext JSON is migrated
+   on first read; no plaintext copy is left behind. */
+function encryptConnectorStore(data){
+  if(!safeStorage.isEncryptionAvailable()) throw new Error("OS credential encryption is unavailable.");
+  return JSON.stringify({
+    app: CONNECTOR_STORE,
+    version: CONNECTOR_STORE_VERSION,
+    payload: safeStorage.encryptString(JSON.stringify(data)).toString("base64")
+  }, null, 2);
+}
+
+function decryptConnectorStore(text){
+  const envelope = JSON.parse(text);
+  if(!envelope || envelope.app !== CONNECTOR_STORE || envelope.version !== CONNECTOR_STORE_VERSION ||
+     typeof envelope.payload !== "string") return null;
+  if(!safeStorage.isEncryptionAvailable()) throw new Error("OS credential encryption is unavailable.");
+  return JSON.parse(safeStorage.decryptString(Buffer.from(envelope.payload, "base64")));
+}
+
+function readConnectors(){
+  let text;
+  try { text = fs.readFileSync(CONNECTOR_FILE, "utf8"); }
+  catch(e){ return {}; }
+  let parsed;
+  try { parsed = JSON.parse(text); }
+  catch(e){
+    console.error("Connector credential file is unreadable; leaving it untouched.");
+    return {};
+  }
+  if(parsed && parsed.app === CONNECTOR_STORE){
+    try {
+      const data = decryptConnectorStore(text);
+      return data && typeof data === "object" ? data : {};
+    } catch(e){
+      console.error("Connector credentials could not be decrypted; leaving them untouched.");
+      return {};
+    }
+  }
+  if(!parsed || typeof parsed !== "object") return {};
+
+  /* Legacy plaintext JSON. Write the encrypted replacement first; rename is
+     atomic, so a crash leaves either the old file or the new one. */
+  try { writeConnectors(parsed); }
+  catch(e){
+    console.error("Connector credentials could not be migrated to OS encryption.");
+    return {};
+  }
+  return parsed;
+}
+
+function writeConnectors(data){
+  const text = encryptConnectorStore(data);
+  fs.mkdirSync(path.dirname(CONNECTOR_FILE), { recursive: true });
+  const temp = CONNECTOR_FILE + ".tmp-" + process.pid;
+  try {
+    fs.writeFileSync(temp, text, { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(temp, CONNECTOR_FILE);
+  } finally {
+    try { fs.unlinkSync(temp); } catch(e){}
+  }
+}
 
 /* Per-file version history: a small JSON snapshot beside the profile, capped so
    it can never grow without bound. Documents themselves stay in localStorage. */
@@ -774,6 +840,24 @@ async function runSmoke(win){
 
   /* Connectors: a credential is written, read back redacted and cleared. The
      smoke run uses its own connector file, so no real credential is touched. */
+  /* Prove a legacy plaintext file is migrated before the connector UI runs. */
+  let migration = null;
+  try {
+    fs.mkdirSync(path.dirname(CONNECTOR_FILE), { recursive: true });
+    const legacy = { discord: { mode: "bot", token: "legacy-smoke-token-1234567890", label: "legacy" } };
+    fs.writeFileSync(CONNECTOR_FILE, JSON.stringify(legacy), { encoding: "utf8", mode: 0o600 });
+    const read = readConnectors();
+    const raw = fs.readFileSync(CONNECTOR_FILE, "utf8");
+    migration = {
+      read: !!(read.discord && read.discord.token === legacy.discord.token),
+      encrypted: raw.indexOf(CONNECTOR_STORE) !== -1 && raw.indexOf(legacy.discord.token) === -1
+    };
+    fs.unlinkSync(CONNECTOR_FILE);
+  } catch(e){
+    migration = { read: false, encrypted: false, error: String((e && e.message) || e).slice(0, 120) };
+  }
+  console.log("SMOKE_CONNECTORS_MIGRATION " + JSON.stringify(migration));
+
   let connectors = null;
   try {
     connectors = await win.webContents.executeJavaScript(`(async function(){
@@ -795,12 +879,22 @@ async function runSmoke(win){
       var read = await c.read();
       out.redacted = JSON.stringify(read).indexOf("smoke-token-1234567890abcdef") === -1;
       out.hasSecret = read.hasSecret === true && read.mode === "bot";
-      await c.clear();
-      out.cleared = (await c.read()).configured === false;
       return out;
     })()`);
   } catch(e){
     console.log("SMOKE_CONNECTORS_FAIL " + (e && e.stack ? e.stack : e));
+  }
+  if(connectors && connectors.saved){
+    try {
+      const raw = fs.readFileSync(CONNECTOR_FILE, "utf8");
+      connectors.encrypted = raw.indexOf(CONNECTOR_STORE) !== -1 &&
+        raw.indexOf("smoke-token-1234567890abcdef") === -1;
+    } catch(e){ connectors.encrypted = false; }
+    try {
+      connectors.cleared = (await win.webContents.executeJavaScript(
+        "(async function(){ await window.desktop.connectors.clear(); return (await window.desktop.connectors.read()).configured === false; })()"
+      )) === true;
+    } catch(e){ connectors.cleared = false; }
   }
   console.log("SMOKE_CONNECTORS " + JSON.stringify(connectors));
 
@@ -1538,9 +1632,11 @@ async function runSmoke(win){
     growth.structUndoRows === 10 && growth.structUndoCell === "12" &&
     growth.backupOk === true && growth.backupCount >= 1 && growth.backupName === true &&
     growth.backupKept === 7 &&
+    !!migration && migration.read === true && migration.encrypted === true &&
     !!connectors && connectors.desktopApi === true && connectors.noCred === true &&
     connectors.saved === true && connectors.redacted === true && connectors.hasSecret === true &&
-    connectors.view === true && connectors.tokenField === true && connectors.cleared === true &&
+    connectors.view === true && connectors.tokenField === true && connectors.encrypted === true &&
+    connectors.cleared === true &&
     !!mail && mail.desktopApi === true && mail.noCred === true && mail.rejected === true &&
     mail.saved === true && mail.redacted === true && mail.host === "127.0.0.1" &&
     mail.readBack === true && mail.sent === true && mail.delivered === true &&
@@ -1627,6 +1723,10 @@ if(!app.requestSingleInstanceLock()){
   app.whenReady().then(() => {
     serve();
     buildMenu();
+
+    /* Encrypt any legacy plaintext credential file at launch, even if the user
+       never opens the Connectors tab. */
+    readConnectors();
 
     /* Quartet needs no camera, microphone, location, notifications or USB. A
        pasted document therefore cannot ask for them either. The one exception
@@ -2151,18 +2251,6 @@ if(!app.requestSingleInstanceLock()){
        verbs; the secret stays here and is never sent back over the bridge.
        Only Discord's API and a saved webhook URL are ever fetched. */
     const DISCORD = "https://discord.com/api/v10";
-
-    function readConnectors(){
-      try {
-        const data = JSON.parse(fs.readFileSync(CONNECTOR_FILE, "utf8"));
-        return data && typeof data === "object" ? data : {};
-      } catch(e){ return {}; }
-    }
-
-    function writeConnectors(data){
-      fs.mkdirSync(path.dirname(CONNECTOR_FILE), { recursive: true });
-      fs.writeFileSync(CONNECTOR_FILE, JSON.stringify(data, null, 2), { encoding: "utf8", mode: 0o600 });
-    }
 
     function cleanToken(value){
       const text = String(value || "").trim();

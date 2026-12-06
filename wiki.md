@@ -174,6 +174,8 @@ free-placed pictures in percentages of the slide. `normalize()` in
 decks keep opening.
 
 **Connectors — Discord, BYOC** (`<userData>\connectors.json`, not a file entry)
+
+On disk the file is an OS-encrypted envelope; the decrypted payload has this shape:
 ```js
 {
   discord: {
@@ -209,9 +211,13 @@ bot mode (verify, list servers, list text channels, post) or the saved webhook
 URL, never a URL supplied by the renderer. BYOC is the whole model: the user
 brings their own Discord application or webhook, no key ships with Quartet, and
 nothing is proxied through anyone else. Posts strip `allowed_mentions` so a
-message cannot ping a server. The file is mode 0600, is absent from backups, and
-a smoke run writes `connectors-smoke.json` and deletes it. **Forget** removes the
-matching entry (`discord`, `webhook` or `mail`); the chat keys
+message cannot ping a server. The file is written with mode 0600, is absent from backups, and is encrypted with
+Electron `safeStorage` (DPAPI on Windows) as
+`{app:"quartet-connectors",version:2,payload:<base64>}`. A plaintext file from an
+older build is migrated on first read through a temp file and atomic rename; a
+decrypt or write failure leaves it untouched and the connector reads as
+unconfigured. A smoke run writes `connectors-smoke.json` and deletes it.
+**Forget** removes the matching entry (`discord`, `webhook` or `mail`); the chat keys
 `quartet.zapchat`/`quartet.teams` from older builds are left untouched and
 unread.
 
@@ -667,7 +673,8 @@ the shell.) Pass = exit 0 with `SMOKE` (`app:"loaded"`, `desktop:true`,
 `after:900`, `undone:"1"`, `redone:"42"`, `backAfterUndo:1`, `structRows:11`,
 `structRule:"rgb(255, 0, 0)"`, `backupOk:true`, `backupKept:7` (nine writes leave
 seven files), `SMOKE_CONNECTORS` with `desktopApi:true`, `noCred:true`,
-`view:true`, `saved:true`, `redacted:true`, `hasSecret:true`, `cleared:true`,
+`view:true`, `saved:true`, `redacted:true`, `hasSecret:true`, `encrypted:true`,
+`cleared:true` (and a `SMOKE_CONNECTORS_MIGRATION` legacy-migration check),
 `SMOKE_V23` with `pptxImported:1`, `pptxImportedTitle:"Smoke deck"`,
 `pptxImportedImages:1`, `xlsxStyles:true`, `xlsxStyledCell:true`,
 `xlsxDateCell:true`, `SMOKE_SHEETS` with `importReport.freeze:true`,
@@ -762,7 +769,8 @@ node -e "console.log(require('@electron/asar').listPackage('dist/office/win-unpa
 | Discord says "401 Unauthorized" | The token was rotated or copied wrong. Discord tokens are shown once; paste a fresh one in Connectors and press Test connection. A webhook URL from another channel must be replaced, not edited. |
 | Connectors lists no servers | The bot is not a member of any server. Invite your own Discord application with the `bot` scope, then Refresh. The bot needs View Channel and Send Messages in the target channel. |
 | Send works but nothing appears | Bot mode needs a channel selected under the right server (webhooks are bound to their own channel). A webhook deleted in Discord returns 404 — make a new one and save it. |
-| A saved credential vanished | `connectors.json` is in the profile; a `QUARTET_USER_DATA` scratch profile has its own. Smoke runs use `connectors-smoke.json` and delete it, so they never touch a real credential. |
+| A saved credential vanished | `connectors.json` is in the profile and encrypted to the Windows account that saved it; a copied profile or a different Windows user cannot decrypt it. A `QUARTET_USER_DATA` scratch profile has its own. Smoke runs use `connectors-smoke.json` and delete it, so they never touch a real credential. |
+| Connectors say "Not configured" after an update | The encrypted file could not be decrypted on this Windows account, or `safeStorage` is unavailable. Re-enter the credential; the old file is left untouched rather than replaced with plaintext. |
 | A `.docx` or `.xlsx` will not open | The export is a stored ZIP of OOXML. Run `npm test`; if the container is fine, the XML part is malformed. Both are built in the renderer — check the browser console during export rather than the filesystem. For Docs, also check `SMOKE_DOCS`/LibreOffice; the writer is async (`docxBlob()`), so a caller that forgot to `await` gets a pending object, not bytes. |
 | `Import Word` does nothing | It needs `window.desktop.docx`; a browser-only run has no picker. A file over 50 MB, a `.doc`, or a package without `word/document.xml` is refused. Import is structural: headings, runs, lists, tables and pictures survive; themes, masters, fields and floating shapes do not. |
 | An imported Word list has no bullets | Word may put `w:numPr` on the paragraph style (`ListBullet`) instead of the paragraph. `js/docx.js` reads both; if a custom style is neither, the paragraph comes in as plain text by design. |
@@ -883,9 +891,10 @@ node -e "console.log(require('@electron/asar').listPackage('dist/office/win-unpa
 - **Connectors are BYOC, not a bundled key** — the user brings a Discord bot
   token or webhook. Quartet ships no credential and proxies nothing, so the
   suite stays redistributable and each user's identity and quota are their own.
-- **The credential lives in the main process** — `connectors.json` is read and
-  written by `desktop/main.js`; the renderer gets named verbs and a redacted
-  summary. A token therefore cannot leak into a document, backup, log or build.
+- **The credential lives in the main process** — `connectors.json` is an
+  OS-encrypted envelope read and written by `desktop/main.js`; the renderer gets
+  named verbs and a redacted summary. A token therefore cannot leak into a
+  document, backup, log or build.
 - **Icons drawn in Python, not image files** — reproducible, diff-able, no binary
   assets to lose.
 - **Snapshot undo over command objects** — the editors are small and their whole
