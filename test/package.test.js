@@ -61,7 +61,16 @@ test("the installer registers Open With entries on the one exe and removes them"
     "must not write the default handler");
 
   /* Upgrading from the five-app 2.4.1 install must leave one visible app. */
+  assert.match(include, /!macro customPageAfterChangeDir/);
+  assert.match(include, /Function QuartetLegacyCount/);
+  assert.match(include, /Function QuartetLegacyExec/);
+  assert.match(include, /\/KEEP_APP_DATA/);
+  assert.match(include, /_\?=\$R2/, "the legacy uninstaller must run in place so the setup waits");
+  assert.doesNotMatch(include, /StrCmp \$R[23] "Quartet Office"/,
+    "the old launcher shares v3's name and must never be uninstalled");
   ["Docs", "Sheets", "Slides", "Photos"].forEach(label => {
+    assert.ok(include.includes('StrCmp $R3 "Quartet ' + label + '"'),
+      "upgrade must detect the retired " + label + " install by name prefix");
     assert.ok(include.includes('Delete "$SMPROGRAMS\\Quartet Office\\Quartet ' + label + '.lnk"'),
       "installer must remove the retired " + label + " Start Menu shortcut");
     assert.ok(include.includes('Delete "$DESKTOP\\Quartet ' + label + '.lnk"'),
@@ -106,6 +115,15 @@ test("the shell keeps every program behind one tabbed window", () => {
   const preload = fs.readFileSync(path.join(ROOT, "desktop", "preload.js"), "utf8");
   assert.match(preload, /onOpenApp\(callback\)/);
   assert.match(preload, /quartet:go-app/);
+});
+
+test("startup resumes the last program or the chosen Docs landing", () => {
+  const shared = fs.readFileSync(path.join(ROOT, "js", "shared.js"), "utf8");
+  assert.match(shared, /store\.set\("lastApp", app\)/, "switching tabs must remember the program");
+  assert.match(shared, /store\.get\("startApp", "last"\)/, "startup must honour the Docs/last choice");
+  assert.match(shared, /Always start on Docs/, "the palette must offer the fixed Docs landing");
+  assert.match(shared, /Start on the last program tab/, "the palette must offer the resuming landing");
+  assert.match(shared, /APPS\.forEach\(app => items\.unshift/, "the palette must jump to every program");
 });
 
 test("the clean-runner workflow verifies the installer and marks the card", () => {

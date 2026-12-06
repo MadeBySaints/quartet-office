@@ -1184,6 +1184,8 @@ window.App = (function(){
       { label: "Search every file", hint: "Find", run: openGlobalSearch },
       { label: "Version history for this file", hint: "Data", run: openVersionsForActive },
       { label: "Back up every file", hint: "Data", run: press("backup-btn") },
+      { label: "Start on the last program tab", hint: "Startup", run: () => setStartPreference("last") },
+      { label: "Always start on Docs", hint: "Startup", run: () => setStartPreference("docs") },
       { label: "Use the light theme", hint: "Theme", run: () => setTheme("light") },
       { label: "Use the dark theme", hint: "Theme", run: () => setTheme("dark") },
       { label: "Follow the Windows theme", hint: "Theme", run: () => setTheme("system") }
@@ -1311,6 +1313,13 @@ window.App = (function(){
     }
     const api = apps[app];
     if(api && api.show) api.show();
+  }
+
+  /* Startup lands on the last program unless the user asks for Docs every time. */
+  function setStartPreference(pref){
+    if(pref !== "docs" && pref !== "last") return;
+    store.set("startApp", pref);
+    toast(pref === "docs" ? "Quartet will start on Docs" : "Quartet will reopen the last program");
   }
 
   /* -------------------------------------------------------- undo / redo */
@@ -1563,7 +1572,7 @@ window.App = (function(){
     document.title = "Quartet Office";
   }
 
-  const landing = store.get("lastApp", null);
+  const landing = store.get("startApp", "last") === "docs" ? "docs" : store.get("lastApp", null);
   goTo(landing && SURFACES.indexOf(landing) !== -1 ? landing : "docs");
 
   /* The shell asks the one window to switch tabs (menu, shortcut, hand-off). */

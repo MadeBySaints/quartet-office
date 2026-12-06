@@ -79,7 +79,9 @@ Renderer: index.html + styles.css + js/*.js  (window.App namespace)
 
 The rail is a tab strip, not an app launcher: Docs, Sheets, Slides, Photos and
 Connectors are views in the same window. `goTo()` swaps the active view and
-persists `quartet.lastApp`; it never opens a window. Tabs carry `role="tab"` and
+persists `quartet.lastApp`; it never opens a window. Startup reopens that tab
+unless `quartet.startApp` is `"docs"`, which pins the landing to Docs; the
+palette's Startup commands set the choice. Tabs carry `role="tab"` and
 `aria-selected` with a roving tabindex, so Arrow keys move between them and
 Ctrl+Tab cycles; Ctrl+1..5 jump straight to one.
 
@@ -227,6 +229,9 @@ unread.
   succeeds, which is what re-arms it.
 - `quartet.open.doc/.sheet/.deck` remembers the last opened file per app so a
   fresh window reopens it.
+- `quartet.lastApp` is the program tab to resume; `quartet.startApp` is `"last"`
+  (the default) or `"docs"`. The palette's Startup commands set it, and a fresh
+  profile still lands on Docs because `lastApp` is empty.
 - `files.create` generates the id (`f` + time + random), writes the index entry
   and the payload. `files.duplicate` deep-copies. `files.remove` deletes both.
 - Legacy import runs once (`migrate()`), converting `lite.doc/sheet/deck` into
