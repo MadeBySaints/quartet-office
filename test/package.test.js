@@ -69,3 +69,23 @@ test("the installer registers Open With entries and removes them, never the defa
   assert.doesNotMatch(installers, /fileAssociations\s*:/);
   assert.match(installers, /assoc-" \+ key \+ "\.nsh/);
 });
+
+test("the clean-runner workflow verifies all five installers and marks the card", () => {
+  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "installers.yml"), "utf8");
+  assert.match(workflow, /runs-on: windows-latest/);
+  assert.match(workflow, /npm run installer/);
+  assert.match(workflow, /\.\/desktop\/verify-installers\.ps1/);
+  assert.match(workflow, /secrets\.BOARDHYDRA_API_KEY/);
+  assert.match(workflow, /dueComplete = \$true/);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+
+  const verifier = fs.readFileSync(path.join(ROOT, "desktop", "verify-installers.ps1"), "utf8");
+  Object.values(APPS).forEach(label => {
+    assert.ok(verifier.includes('Label = "' + label + '"'), label + " must be installed and launched");
+  });
+  assert.match(verifier, /if \(\$env:CI -ne "true"\)/);
+  assert.match(verifier, /Start Menu/);
+  assert.match(verifier, /Uninstall /);
+  assert.match(verifier, /\$sentinel = Join-Path \$profileDir/);
+  assert.match(verifier, /Uninstall removed/);
+});

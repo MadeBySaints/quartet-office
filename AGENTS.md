@@ -130,7 +130,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 92 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, packaging manifest
+npm test                  # node:test — 93 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, packaging manifest and installer CI
 npm start                 # hub window (dev, all apps in one window)
 npm run docs              # docs-only window, same for sheets/slides/photos
 npm run package           # build all five portable exes (~8 min total)
@@ -140,6 +140,13 @@ npm run installer -- docs # just one: Start Menu group, uninstaller, .docx
 npm run shortcuts         # copy builds to %LOCALAPPDATA%\Programs + rewrite Desktop shortcuts
 python build/make-icons.py   # redraw the five icons (run before packaging if changed)
 ```
+
+`.github/workflows/installers.yml` is the clean-runner acceptance for the
+installer target: it builds all five setups on `windows-latest`, runs
+`desktop/verify-installers.ps1`, and marks the BoardHydra installer card
+complete on a green `main` run. The verifier installs each setup silently,
+launches the real Start Menu shortcut, uninstalls, and checks a sentinel in
+`%APPDATA%\Quartet Office`; it refuses to run without `CI=true`.
 
 ## Verifying a change
 
@@ -278,7 +285,12 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
 - **`signExecutable: false`** keeps icon/version editing while skipping signing.
   Do not go back to `signAndEditExecutable: false` or the exe loses its icon.
 - **Installers are a separate target.** `npm run installer` builds NSIS setups
-  into `dist/installers/<key>/`; `npm run package` still makes portables. Both
+  into `dist/installers/<key>/`; `npm run package` still makes portables. The
+  clean-runner check is `.github/workflows/installers.yml` +
+  `desktop/verify-installers.ps1`: all five are installed silently, launched
+  from their real Start Menu shortcuts, uninstalled, and the
+  `%APPDATA%\Quartet Office` sentinel must survive. It is CI-only (needs
+  `CI=true`) because it writes to the real Start Menu and profile. Both
   read `desktop/package-config.js`, so a file cannot exist in one target and be
   missing from the other (the installer once omitted `presenter.html`). The
   setup is per-user (no elevation), creates a "Quartet Office" Start Menu group

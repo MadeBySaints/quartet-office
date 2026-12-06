@@ -12,6 +12,7 @@ editable slide tables, a presenter window, PDF/image slides, per-element builds
 and PPTX timing, per-file version history, search across every file, the
 Fabric.js Photos editor with tabs, saved projects and annotation, and BYOC
 connectors (Discord, Slack/Teams/generic webhooks and SMTP email) in place.
+The five NSIS installers are verified end to end on a clean Windows runner.
 
 ## 1. Runtime architecture
 
@@ -301,6 +302,16 @@ best-effort. A document opened this way arrives on the command line and is
 imported by the matching app (`quartet:open-associated`). Until a signing
 certificate is configured, SmartScreen shows "Windows protected your PC" for
 both the setup and the portable exe; that is expected, not a build failure.
+
+A clean Windows runner verifies the target end to end.
+`.github/workflows/installers.yml` builds all five setups, then runs
+`desktop/verify-installers.ps1`: each setup is installed silently, each app is
+launched from its real Start Menu shortcut, each is uninstalled silently, and a
+sentinel in `%APPDATA%\Quartet Office` must survive every uninstall. The same pass checks
+the Open With entry and ProgID for Docs, Sheets and Slides. On a green `main`
+run the workflow marks the BoardHydra installer card complete. The verifier
+refuses to run without `CI=true`, so it cannot rewrite a developer's real
+shortcuts or profile.
 
 `npm run package` → `desktop/package-apps.js` → for each key `office|docs|sheets|slides|photos`:
 
@@ -682,7 +693,8 @@ Get-Process -Name 'Quartet*'                      # several = normal
 ```
 
 **Installer build** — the setup exists and the generated script has the
-association; a clean-VM install is still a manual check:
+association; CI also performs the clean-VM install, Start Menu launch and
+uninstall with `desktop/verify-installers.ps1` (`.github/workflows/installers.yml`):
 ```bash
 npm run installer -- docs
 ls "dist/installers/docs/Quartet Docs Setup 2.4.1.exe"

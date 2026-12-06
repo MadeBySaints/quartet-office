@@ -5,7 +5,8 @@ commands in `AGENTS.md`.
 
 Last verified: 2026-12-06 · v2.4.1 · shell navigation guard, contained asset
 protocol, CSP and honest save-failure state, storage meter, keyboard baseline,
-CI checks, undo/redo, growable sheets, merges/formats, NSIS installer target,
+CI checks (including a clean-runner installer acceptance), undo/redo, growable
+sheets, merges/formats, NSIS installer target,
 named ranges, Excel-style formula errors with a 60-case suite, per-range data
 validation, measured 400 × 60 painting, XLSX import/export with freeze panes,
 conditional rules, merges and validation (charts reported as skipped), DOCX
@@ -29,8 +30,9 @@ Quartet Office/
 ├─ package-lock.json
 ├─ AGENTS.md · index.md · wiki.md
 ├─ js/                        Renderer (no build step, loaded in order by index.html)
-├─ test/*.test.js             node:test suites: 92 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, packaging
+├─ test/*.test.js             node:test suites: 93 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, packaging, installer CI
 ├─ .github/workflows/checks.yml  CI: syntax, tests, Docs portable artifact
+├─ .github/workflows/installers.yml  CI: five installers on a clean runner; marks the installer card
 ├─ vendor/fabric.min.js       Fabric.js 7.4.0 UMD (MIT) — Photos canvas engine
 ├─ vendor/fabric.LICENSE      Fabric.js MIT licence (must ship with the bundle)
 ├─ desktop/                   Electron main process + preload + build tooling
@@ -87,6 +89,7 @@ and precede any import/export.
 | `desktop/package-apps.js` | Builds five portable exes into `dist/<key>/`. Per-app child process; `win.icon`; `extraResources` (identity JSON + icons); the shared `files` list for the asar |
 | `desktop/package-installers.js` | Builds per-user NSIS setups into `dist/installers/<key>/`: assisted install, "Quartet Office" Start Menu group, uninstaller, Open With-only associations (`build/assoc-*.nsh`). `npm run installer`; portables stay `npm run package` |
 | `desktop/make-shortcuts.ps1` | Copies exes + `.ico` files to `%LOCALAPPDATA%\Programs\Quartet Office`, writes five Desktop shortcuts pointing at the installed copies, removes retired ZapChat/Teams entries |
+| `desktop/verify-installers.ps1` | CI-only clean-runner acceptance: silently installs all five setups, launches each real Start Menu shortcut, uninstalls, checks the Open With entries and a `%APPDATA%\Quartet Office` sentinel; refuses to run without `CI=true` |
 
 ## build/ and assets/
 
