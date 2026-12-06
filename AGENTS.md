@@ -293,11 +293,14 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   `desktop/verify-installers.ps1`: all five are installed silently, launched
   from their real Start Menu shortcuts, uninstalled, and the
   `%APPDATA%\Quartet Office` sentinel must survive. It is CI-only (needs
-  `CI=true`) because it writes to the real Start Menu and profile. An Electron
-  app is several same-named processes and the window owner is not necessarily
-  the first one, so the verifier checks every `Get-Process` candidate for a
-  non-zero `MainWindowHandle` — picking the first made Sheets look dead while
-  its window was already open. Both
+  `CI=true`) because it writes to the real Start Menu and profile. It refuses
+  to run unless the profile, Start Menu group, desktop shortcuts and the three
+  ProgIDs/Open With values are all absent, and it checks that each window
+  belongs to the exe its shortcut targets. An Electron app is several
+  same-named processes and the window owner is not necessarily the first one,
+  so it scans every `Get-Process` candidate for a non-zero `MainWindowHandle`;
+  picking the first made Office look dead in one run while diagnostics showed
+  its titled window open under another pid. Both
   read `desktop/package-config.js`, so a file cannot exist in one target and be
   missing from the other (the installer once omitted `presenter.html`). The
   setup is per-user (no elevation), creates a "Quartet Office" Start Menu group

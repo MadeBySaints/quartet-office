@@ -311,10 +311,14 @@ sentinel in `%APPDATA%\Quartet Office` must survive every uninstall. The same pa
 the Open With entry and ProgID for Docs, Sheets and Slides. On a green `main`
 run the workflow marks the BoardHydra installer card complete. The verifier
 refuses to run without `CI=true`, so it cannot rewrite a developer's real
-shortcuts or profile. Each app is a set of same-named Electron processes, so
-the verifier waits for **any** of them to own a titled window, then closes that
-window and waits for all of them to exit; watching only the first process made
-Sheets fail while its window was already open.
+shortcuts or profile, and it refuses to start unless the profile, Start Menu
+group, desktop shortcuts and the three ProgIDs/Open With values are absent. It
+also proves the launched window belongs to the installed exe the shortcut
+targets, and that uninstall removes both shortcuts and leaves the shared Start
+Menu group empty. Each app is a set of same-named Electron processes, so the
+verifier waits for **any** of them to own a titled window, then closes that
+window and waits for all of them to exit; watching only the first made Office
+fail in one run while its titled window was already open under another pid.
 
 Both builders pass `publish: "never"`. CI has no `GH_TOKEN`, and electron-builder
 otherwise treats the CI environment as an implicit publish request and fails

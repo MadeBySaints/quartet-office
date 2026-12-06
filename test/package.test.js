@@ -77,7 +77,8 @@ test("the clean-runner workflow verifies all five installers and marks the card"
   assert.match(workflow, /\.\/desktop\/verify-installers\.ps1/);
   assert.match(workflow, /secrets\.BOARDHYDRA_API_KEY/);
   assert.match(workflow, /dueComplete = \$true/);
-  assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /if \(\$card\.dueComplete -ne \$true\)/);
+  assert.match(workflow, /if: success\(\) && github\.ref == 'refs\/heads\/main' && github\.event_name != 'pull_request'/);
 
   ["package-apps.js", "package-installers.js"].forEach(file => {
     const builder = fs.readFileSync(path.join(ROOT, "desktop", file), "utf8");
@@ -95,6 +96,14 @@ test("the clean-runner workflow verifies all five installers and marks the card"
   // be first, so the verifier must scan every candidate.
   assert.match(verifier, /foreach \(\$candidate in \$candidates\)/);
   assert.doesNotMatch(verifier, /Get-Process -Name \$name[^\r\n]*Select-Object -First/);
+  assert.match(verifier, /\$ownerPath -ieq \$target/);
+  Object.keys(ASSOCIATIONS).forEach(key => {
+    const assoc = ASSOCIATIONS[key][0];
+    assert.ok(verifier.includes('Extension = "' + assoc.ext + '"'), key + " extension must match package-config.js");
+    assert.ok(verifier.includes('ProgId = "' + assoc.progId + '"'), key + " ProgID must match package-config.js");
+  });
+  assert.match(verifier, /desktop shortcut survived uninstall/);
+  assert.match(verifier, /Start Menu group/);
   assert.match(verifier, /\$sentinel = Join-Path \$profileDir/);
   assert.match(verifier, /Uninstall removed/);
 });

@@ -30,6 +30,7 @@ $installRoot = Join-Path $base "quartet-installer-check"
 $profileDir = Join-Path $env:APPDATA "Quartet Office"
 $sentinel = Join-Path $profileDir "ci-sentinel.txt"
 $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Quartet Office"
+$desktop = [Environment]::GetFolderPath("Desktop")
 
 function Assert-True {
   param([bool]$Condition, [string]$Message)
@@ -52,6 +53,21 @@ $running = @(Get-Process -Name "Quartet*" -ErrorAction SilentlyContinue)
 Assert-True ($running.Count -eq 0) ("Close Quartet before running: " + (($running | ForEach-Object { $_.ProcessName }) -join ", "))
 Assert-True (-not (Test-Path $profileDir)) ("Refusing to run: " + $profileDir + " already exists. Use a clean Windows profile.")
 Assert-True (-not (Test-Path $startMenu)) ("Refusing to run: " + $startMenu + " already exists. Use a clean Windows profile.")
+
+# The association keys and desktop shortcuts are part of the install surface
+# too, so a reused profile cannot satisfy the install checks without the
+# installer doing anything. Refuse rather than deleting anything.
+foreach ($key in $apps.Keys) {
+  $app = $apps[$key]
+  $name = "Quartet " + $app.Label
+  Assert-True (-not (Test-Path (Join-Path $desktop ($name + ".lnk")))) ("Refusing to run: the " + $name + " desktop shortcut already exists. Use a clean Windows profile.")
+  if ($app.Extension) {
+    $progId = $app.ProgId
+    $openWith = "HKCU:\Software\Classes\." + $app.Extension + "\OpenWithProgids"
+    Assert-True (-not (Test-Path ("HKCU:\Software\Classes\" + $progId))) ("Refusing to run: " + $progId + " already exists. Use a clean Windows profile.")
+    Assert-True ($null -eq (Get-ItemProperty -Path $openWith -Name $progId -ErrorAction SilentlyContinue)) ("Refusing to run: the " + $progId + " Open With entry already exists. Use a clean Windows profile.")
+  }
+}
 
 if (Test-Path $installRoot) { Remove-Item -Path $installRoot -Recurse -Force }
 New-Item -ItemType Directory -Path $installRoot | Out-Null
@@ -77,6 +93,8 @@ foreach ($key in $apps.Keys) {
   Wait-Until { Test-Path $exe } 60 ($name + " executable was not installed")
   Wait-Until { Test-Path $uninstaller } 60 ($name + " uninstaller was not installed")
   Wait-Until { Test-Path $shortcut } 30 ($name + " Start Menu shortcut was not created")
+  $desktopShortcut = Join-Path $desktop ($name + ".lnk")
+  Wait-Until { Test-Path $desktopShortcut } 30 ($name + " desktop shortcut was not created")
 
   if ($app.Extension) {
     $ext = $app.Extension
@@ -146,6 +164,12 @@ foreach ($key in $apps.Keys) {
   }
   Assert-True ($null -ne $proc) ($name + " did not open a window from its Start Menu shortcut")
 
+  # The window must belong to the exe the shortcut targets, not another
+  # same-named binary that happened to be on the machine.
+  $ownerPath = $null
+  try { $ownerPath = $proc.Path } catch { $ownerPath = $null }
+  Assert-True ($ownerPath -and ($ownerPath -ieq $target)) ($name + " opened a window owned by '" + $ownerPath + "' instead of '" + $target + "'")
+
   $title = $proc.MainWindowTitle
   Assert-True ($title -like ("*" + $name + "*")) ($name + " opened a window titled '" + $title + "'")
   Write-Host ("[launched] " + $name + " title='" + $title + "'")
@@ -172,6 +196,7 @@ foreach ($key in $apps.Keys) {
   $dir = Join-Path $installRoot $key
   $uninstaller = Join-Path $dir ("Uninstall " + $name + ".exe")
   $shortcut = Join-Path $startMenu ($name + ".lnk")
+  $desktopShortcut = Join-Path $desktop ($name + ".lnk")
 
   Write-Host ("[uninstall] " + $name)
   Assert-True (Test-Path $uninstaller) ("Missing uninstaller: " + $uninstaller)
@@ -184,6 +209,7 @@ foreach ($key in $apps.Keys) {
     -not (Test-Path (Join-Path $dir ($name + ".exe")))
   } 60 ($name + " executable survived uninstall")
   Wait-Until { -not (Test-Path $shortcut) } 30 ($name + " Start Menu shortcut survived uninstall")
+  Wait-Until { -not (Test-Path $desktopShortcut) } 30 ($name + " desktop shortcut survived uninstall")
   Wait-Until { -not (Test-Path $dir) } 60 ($name + " install directory survived uninstall")
 
   # Uninstalling one app must not remove the shared "Quartet Office" group or
@@ -210,6 +236,8 @@ foreach ($key in $apps.Keys) {
   $text = (Get-Content $sentinel -Raw).Trim()
   Assert-True ($text -eq "keep-me") ("Uninstall changed " + $sentinel)
 }
+
+Assert-True (-not (Test-Path $startMenu)) ("Uninstall left the Start Menu group " + $startMenu)
 
 $leftover = @(Get-Process -Name "Quartet*" -ErrorAction SilentlyContinue)
 Assert-True ($leftover.Count -eq 0) ("Quartet left running: " + (($leftover | ForEach-Object { $_.ProcessName }) -join ", "))
