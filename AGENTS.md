@@ -5,8 +5,8 @@ lives; `wiki.md` explains how the pieces fit together and how to verify a change
 
 Last verified: 2026-12-06 · app version 3.0.0 · one window with Docs, Sheets,
 Slides and Photos tabs · a hardened shell (CSP, navigation
-guard, IPC sender check), theme switching, ribbon tabs, command
-palette and global file search, Docs find & replace (options and all-document
+guard, IPC sender check), theme switching, ribbon tabs, a startup that resumes
+the last program tab (or pins Docs), command palette and global file search, Docs find & replace (options and all-document
 results), safe links, image budgeting, table tools and `.docx` import/export,
 Sheets fills/borders/merges/named ranges/number formats/cross-sheet formulas,
 Excel-style formula errors, a 60-case formula regression suite, measured 400 × 60
@@ -131,7 +131,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 95 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, single-app packaging and installer CI
+npm test                  # node:test — 96 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, single-app packaging and installer CI
 npm start                 # the app: one window with program tabs
 npm run package           # build the portable exe (~2 min)
 npm run installer         # build the per-user NSIS installer (~3 min)
@@ -315,9 +315,14 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   removes those entries and clears a matching legacy default or `UserChoice`
   entry. Windows can protect `UserChoice`, so that cleanup is best-effort. An
   upgrade from the five-app 2.4.1 install deletes the retired Start Menu and
-  desktop shortcuts, so one entry remains; the old program folders are left for
-  their own uninstallers. Uninstall those **before** v3 where possible: they
-  still own the shared ProgIDs and would clear v3's Open With entries.
+  desktop shortcuts, so one entry remains. When it finds any of the five 2.4.1
+  apps, the setup offers (checked by default) to run their uninstallers in place
+  before copying v3, which frees the shared ProgIDs before v3 registers them; a
+  silent `/S` upgrade does the same without the page. The old **Quartet Office**
+  launcher shares v3's name, so it is matched only when `DisplayVersion` starts
+  with `2.` — a v3 install is never handed to its own uninstaller. If the box is
+  cleared, uninstall the old apps **before** v3: they still own the shared
+  ProgIDs and would clear v3's Open With entries.
 - **Unsigned means SmartScreen.** Until a code-signing certificate exists,
   Windows shows "Windows protected your PC" for the setup and the portable exe;
   the user chooses More info → Run anyway. Never claim the warning is gone.
