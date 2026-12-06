@@ -20,6 +20,10 @@ contextBridge.exposeInMainWorld("desktop", {
   onOpenFile(callback){
     ipcRenderer.on("quartet:open-file", (event, fileId) => callback(fileId));
   },
+  /* A document passed on the command line (an associated file double-click). */
+  onOpenAssociated(callback){
+    ipcRenderer.on("quartet:open-associated", (event, payload) => callback(payload || {}));
+  },
   backups: {
     save(payload){ return ipcRenderer.invoke("quartet:backup-save", payload); },
     list(){ return ipcRenderer.invoke("quartet:backup-list"); },

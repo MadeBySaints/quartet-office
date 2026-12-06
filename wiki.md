@@ -284,17 +284,21 @@ of the quota is in use.
 
 ## 5. Packaging pipeline
 
-Two targets share one app bundle. `npm run package` → `desktop/package-apps.js`
+Two targets share one app bundle and one manifest
+(`desktop/package-config.js`). `npm run package` → `desktop/package-apps.js`
 builds portables; `npm run installer` → `desktop/package-installers.js` builds
 per-user NSIS setups into `dist/installers/<key>/`. The installer target is
 assisted (`oneClick: false`, `perMachine: false`), so it needs no elevation and
 lets the user pick a folder. It creates a "Quartet Office" Start Menu group and
 an uninstaller, deliberately keeps `%APPDATA%\Quartet Office` on uninstall, and
-registers only the app's native format: `.docx` for Docs, `.xlsx` for Sheets,
-`.pptx` for Slides; Office and Photos register none. Windows 10+ still asks the
-user to confirm the default handler the first time. Until a signing certificate
-is configured, SmartScreen shows "Windows protected your PC" for both the setup
-and the portable exe; that is expected, not a build failure.
+adds the app's native format to the Open With list: `.docx` for Docs, `.xlsx`
+for Sheets, `.pptx` for Slides; Office and Photos add none. It never writes the
+file type's default handler, so the user's current app stays the default until
+they choose Quartet; `build/assoc-*.nsh` removes the Open With entries on
+uninstall. A document opened this way arrives on the command line and is
+imported by the matching app (`quartet:open-associated`). Until a signing
+certificate is configured, SmartScreen shows "Windows protected your PC" for
+both the setup and the portable exe; that is expected, not a build failure.
 
 `npm run package` → `desktop/package-apps.js` → for each key `office|docs|sheets|slides|photos`:
 
@@ -645,7 +649,7 @@ server records the message), `cleared:true`, `SMOKE_PHOTOS` with
 `objects:2`, `adjusted:true`, `png:true`, `bytes>200`, `twoX:true`,
 `cropRatio:true`, `preset:true`, `arrow:true`, `badge:true`, `redacted:true`,
 `objects2≥5`, `saved:true`, `projects≥1`, `reopened:true`, `reopenedSize:"64x48"`,
-`reopenedObjects≥5`, and `SMOKE_HANDOFF {"name":"__smoke sheet","cell":"7",…}`, `SMOKE_A11Y` with `buttons:263`,
+`reopenedObjects≥5`, and `SMOKE_HANDOFF {"name":"__smoke sheet","cell":"7",…}`, `SMOKE_A11Y` with `buttons:256` and `opener:true`,
 `unnamed:[]`, `themePressed:true`, `trappedForward:true`, `trappedBack:true`,
 `restored:true`, `cardOpened:true`, `SMOKE_QUOTA` with `warn:true`, `pct≥80`,
 `sumMatch:true`, `warnCleared:true`, and `SMOKE_CONTAIN` with `asset:200`,

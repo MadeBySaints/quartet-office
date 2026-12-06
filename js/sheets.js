@@ -2713,6 +2713,15 @@
     }
   };
 
+  /* A .xlsx handed to the app by the shell opens as a new workbook. */
+  if(window.desktop && window.desktop.onOpenAssociated){
+    window.desktop.onOpenAssociated(payload => {
+      if(!payload || payload.ext !== ".xlsx" || !payload.ok) return;
+      try { importAndOpen(payload.entries, payload.name); }
+      catch(e){ toast("That workbook could not be read."); }
+    });
+  }
+
   const last = store.get("open.sheet", null);
   if(last && files.get(last)) open(last);
   else setMode(false);

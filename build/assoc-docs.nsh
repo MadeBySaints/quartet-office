@@ -1,0 +1,16 @@
+; Register Quartet Docs as an Open With choice for .docx.
+; The user's default handler is deliberately left alone.
+
+!macro customInstall
+  WriteRegStr HKCU "Software\Classes\Quartet.Docs.Document" "" "Quartet document"
+  WriteRegStr HKCU "Software\Classes\Quartet.Docs.Document\DefaultIcon" "" "$INSTDIR\Quartet Docs.exe,0"
+  WriteRegStr HKCU "Software\Classes\Quartet.Docs.Document\shell\open" "" "Open with Quartet Docs"
+  WriteRegStr HKCU "Software\Classes\Quartet.Docs.Document\shell\open\command" "" '"$INSTDIR\Quartet Docs.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\Quartet.Docs.Document\Application" "ApplicationName" "Quartet Docs"
+  WriteRegNone HKCU "Software\Classes\.docx\OpenWithProgids" "Quartet.Docs.Document"
+!macroend
+
+!macro customUnInstall
+  DeleteRegValue HKCU "Software\Classes\.docx\OpenWithProgids" "Quartet.Docs.Document"
+  DeleteRegKey HKCU "Software\Classes\Quartet.Docs.Document"
+!macroend

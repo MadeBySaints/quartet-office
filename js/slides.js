@@ -937,32 +937,36 @@
     toast("Chart removed from this slide");
   });
 
+  /* One import path for the picker and a .pptx handed over by the shell. */
+  function importPptxResponse(res){
+    if(!res || !res.ok){
+      if(res && !res.canceled) toast(res.error || "Could not read that deck.");
+      return null;
+    }
+    let data = null;
+    try { data = App.pptx.read(res.parts, res.media); }
+    catch(e){ data = null; }
+    if(!data || !data.slides.length){
+      toast("That PowerPoint file had no slides this editor can read.");
+      return null;
+    }
+    const meta = files.create("deck", String(res.name || "Imported deck").replace(/\.[a-z]+$/i, ""), {
+      accent: data.accent || ACCENTS[0],
+      theme: nearestTheme(data.background),
+      index: 0, transition: "none", numbers: !!data.numbers,
+      master: data.master || { bg: "", ink: "", font: "", title: 100, body: 100 },
+      layouts: data.layouts || {},
+      slides: data.slides
+    });
+    open(meta.id);
+    toast("Imported " + data.slides.length + (data.slides.length === 1 ? " slide" : " slides"));
+    return meta;
+  }
+
   $("#slides-import-pptx").addEventListener("click", () => {
     const api = window.desktop && window.desktop.pptx ? window.desktop.pptx : null;
     if(!api){ toast("PowerPoint import needs the Quartet desktop app."); return; }
-    api.pick().then(res => {
-      if(!res || !res.ok){
-        if(res && !res.canceled) toast(res.error || "Could not read that deck.");
-        return;
-      }
-      let data = null;
-      try { data = App.pptx.read(res.parts, res.media); }
-      catch(e){ data = null; }
-      if(!data || !data.slides.length){
-        toast("That PowerPoint file had no slides this editor can read.");
-        return;
-      }
-      const meta = files.create("deck", String(res.name || "Imported deck").replace(/\.[a-z]+$/i, ""), {
-        accent: data.accent || ACCENTS[0],
-        theme: nearestTheme(data.background),
-        index: 0, transition: "none", numbers: !!data.numbers,
-        master: data.master || { bg: "", ink: "", font: "", title: 100, body: 100 },
-        layouts: data.layouts || {},
-        slides: data.slides
-      });
-      open(meta.id);
-      toast("Imported " + data.slides.length + (data.slides.length === 1 ? " slide" : " slides"));
-    }).catch(() => toast("Could not read that deck."));
+    api.pick().then(importPptxResponse).catch(() => toast("Could not read that deck."));
   });
 
   function imageDeck(name, sources){
@@ -1551,6 +1555,14 @@
       return deck.theme;
     }
   };
+
+  /* A .pptx handed to the app by the shell opens as a new deck. */
+  if(window.desktop && window.desktop.onOpenAssociated){
+    window.desktop.onOpenAssociated(payload => {
+      if(!payload || payload.ext !== ".pptx" || !payload.ok) return;
+      importPptxResponse(payload);
+    });
+  }
 
   const last = store.get("open.deck", null);
   if(last && files.get(last)) open(last);

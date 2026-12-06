@@ -1,0 +1,16 @@
+; Register Quartet Sheets as an Open With choice for .xlsx.
+; The user's default handler is deliberately left alone.
+
+!macro customInstall
+  WriteRegStr HKCU "Software\Classes\Quartet.Sheets.Workbook" "" "Quartet workbook"
+  WriteRegStr HKCU "Software\Classes\Quartet.Sheets.Workbook\DefaultIcon" "" "$INSTDIR\Quartet Sheets.exe,0"
+  WriteRegStr HKCU "Software\Classes\Quartet.Sheets.Workbook\shell\open" "" "Open with Quartet Sheets"
+  WriteRegStr HKCU "Software\Classes\Quartet.Sheets.Workbook\shell\open\command" "" '"$INSTDIR\Quartet Sheets.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\Quartet.Sheets.Workbook\Application" "ApplicationName" "Quartet Sheets"
+  WriteRegNone HKCU "Software\Classes\.xlsx\OpenWithProgids" "Quartet.Sheets.Workbook"
+!macroend
+
+!macro customUnInstall
+  DeleteRegValue HKCU "Software\Classes\.xlsx\OpenWithProgids" "Quartet.Sheets.Workbook"
+  DeleteRegKey HKCU "Software\Classes\Quartet.Sheets.Workbook"
+!macroend

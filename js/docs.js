@@ -1602,6 +1602,15 @@
     }
   };
 
+  /* A .docx handed to the app by the shell opens as a new document. */
+  if(window.desktop && window.desktop.onOpenAssociated){
+    window.desktop.onOpenAssociated(payload => {
+      if(!payload || payload.ext !== ".docx" || !payload.ok) return;
+      importDocx(payload.parts, payload.media, payload.name, payload.skipped)
+        .catch(() => toast("That Word document could not be imported."));
+    });
+  }
+
   const last = store.get("open.doc", null);
   if(last && files.get(last)) open(last);
   else setMode(false);

@@ -14,29 +14,9 @@
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { version } = require("../package.json");
+const { APPS, FILES, ASSOCIATIONS } = require("./package-config.js");
 
 const ROOT = path.join(__dirname, "..");
-const APPS = { office: "Office", docs: "Docs", sheets: "Sheets", slides: "Slides", photos: "Photos" };
-
-const FILES = [
-  "index.html",
-  "styles.css",
-  "js/**/*",
-  "vendor/**/*",
-  "desktop/main.js",
-  "desktop/preload.js",
-  "desktop/asset-path.js",
-  "package.json"
-];
-
-/* Only the formats an app actually writes. Office and Photos open no single
-   document type, so their installers register no association. Windows still
-   asks the user to confirm a default app the first time a file is opened. */
-const ASSOCIATIONS = {
-  docs: [{ ext: "docx", name: "Word document", description: "Quartet document", role: "Editor" }],
-  sheets: [{ ext: "xlsx", name: "Excel workbook", description: "Quartet workbook", role: "Editor" }],
-  slides: [{ ext: "pptx", name: "PowerPoint presentation", description: "Quartet deck", role: "Editor" }]
-};
 
 async function packageInstaller(key){
   const { build, Platform, Arch } = require("electron-builder");
@@ -64,8 +44,11 @@ async function packageInstaller(key){
         icon: "assets/icons/" + key + ".ico",
         signExecutable: false
       },
-      fileAssociations: ASSOCIATIONS[key] || [],
+      /* The association is an Open With entry written by our own include, not
+         electron-builder's fileAssociations helper, which always takes over
+         the file's default handler. */
       nsis: {
+        include: ASSOCIATIONS[key] ? "build/assoc-" + key + ".nsh" : undefined,
         oneClick: false,
         perMachine: false,
         allowElevation: false,

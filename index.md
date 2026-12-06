@@ -29,7 +29,7 @@ Quartet Office/
 ├─ package-lock.json
 ├─ AGENTS.md · index.md · wiki.md
 ├─ js/                        Renderer (no build step, loaded in order by index.html)
-├─ test/*.test.js             node:test suites: 88 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths
+├─ test/*.test.js             node:test suites: 92 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, packaging
 ├─ .github/workflows/checks.yml  CI: syntax, tests, Docs portable artifact
 ├─ vendor/fabric.min.js       Fabric.js 7.4.0 UMD (MIT) — Photos canvas engine
 ├─ vendor/fabric.LICENSE      Fabric.js MIT licence (must ship with the bundle)
@@ -81,10 +81,11 @@ and precede any import/export.
 | `desktop/asset-path.js` | `serveAsset(root, url)` / `resolveAsset(root, pathname)`: the one containment check and file responder behind `quartet://`, shared with `npm test` and `--smoke` |
 | `desktop/smoke-sheets.js` | Self-contained renderer probe for the Sheets cards (frozen/rule/chart import, undo/redo for widths/heights/sort/freeze/rules/names, validation and export XML); stringified and run by `desktop/main.js --smoke` |
 | `desktop/smoke-slides.js` | Self-contained renderer probe for the Slides cards (layout overrides, tables, PPTX timing/table XML, themed grouped import); the presenter and PDF probes live in `desktop/main.js` |
-| `desktop/main.js` | Window host. `quartet://` privileged protocol serving the project root, MIME table, per-app `BrowserWindow`s with icon and title, menu (Ctrl+0..4), `quartet:open-app` / `quartet:open-file` IPC, packaged identity from `resources/quartet-app.json`, shared `userData`, single-instance lock + `second-instance` forwarding, automatic-backup IPC (`quartet:backup-save/list/read`), photo-project IPC (`quartet:photo-save/list/read/remove/prune/pin`, ten unpinned plus pinned in `<userData>\photos`), connector IPC (`quartet:connector-*`, `quartet:discord-*`; secret in `<userData>\connectors.json`), document import IPC (`quartet:xlsx-pick`, `quartet:pptx-pick`, `quartet:pdf-import`), presenter IPC (`quartet:presenter-open/close`), mail IPC (`quartet:mail-*`, a `net`/`tls` SMTP client), `--smoke` harness |
-| `desktop/preload.js` | `contextBridge` → `window.desktop = { isDesktop, platform, openApp(app, fileId), onOpenFile(cb), backups, photos, connectors, hooks, mail, presenter, pdf, xlsx, pptx, versions }` — no Node beyond these |
-| `desktop/package-apps.js` | Builds five portable exes into `dist/<key>/`. Per-app child process; `win.icon`; `extraResources` (identity JSON + icons); `files` list for the asar |
-| `desktop/package-installers.js` | Builds per-user NSIS setups into `dist/installers/<key>/`: assisted install, "Quartet Office" Start Menu group, uninstaller, native file association. `npm run installer`; portables stay `npm run package` |
+| `desktop/main.js` | Window host. `quartet://` privileged protocol serving the project root, MIME table, per-app `BrowserWindow`s with icon and title, menu (Ctrl+0..4), `quartet:open-app` / `quartet:open-file` IPC, command-line document opening (`quartet:open-associated` for `.docx`/`.xlsx`/`.pptx`), packaged identity from `resources/quartet-app.json`, shared `userData`, single-instance lock + `second-instance` forwarding, automatic-backup IPC (`quartet:backup-save/list/read`), photo-project IPC (`quartet:photo-save/list/read/remove/prune/pin`, ten unpinned plus pinned in `<userData>\photos`), connector IPC (`quartet:connector-*`, `quartet:discord-*`; secret in `<userData>\connectors.json`), document import IPC (`quartet:xlsx-pick`, `quartet:pptx-pick`, `quartet:pdf-import`), presenter IPC (`quartet:presenter-open/close`), mail IPC (`quartet:mail-*`, a `net`/`tls` SMTP client), `--smoke` harness |
+| `desktop/preload.js` | `contextBridge` → `window.desktop = { isDesktop, platform, openApp(app, fileId), onOpenFile(cb), onOpenAssociated(cb), backups, photos, connectors, hooks, mail, presenter, pdf, xlsx, pptx, versions }` — no Node beyond these |
+| `desktop/package-config.js` | One `APPS` / `FILES` / `ASSOCIATIONS` manifest shared by both Windows targets, so the portable and installer builds cannot drift |
+| `desktop/package-apps.js` | Builds five portable exes into `dist/<key>/`. Per-app child process; `win.icon`; `extraResources` (identity JSON + icons); the shared `files` list for the asar |
+| `desktop/package-installers.js` | Builds per-user NSIS setups into `dist/installers/<key>/`: assisted install, "Quartet Office" Start Menu group, uninstaller, Open With-only associations (`build/assoc-*.nsh`). `npm run installer`; portables stay `npm run package` |
 | `desktop/make-shortcuts.ps1` | Copies exes + `.ico` files to `%LOCALAPPDATA%\Programs\Quartet Office`, writes five Desktop shortcuts pointing at the installed copies, removes retired ZapChat/Teams entries |
 
 ## build/ and assets/
@@ -93,6 +94,7 @@ and precede any import/export.
 | --- | --- |
 | `build/apps/office.json` | `{"app": null}` — office/hub identity |
 | `build/apps/docs.json` … `photos.json` | `{"app": "<key>"}` — packaged identity, copied to `resources/quartet-app.json` |
+| `build/assoc-docs.nsh` … `assoc-slides.nsh` | Installer macros that add the native format to the Open With list and remove it on uninstall; the user's default handler is never changed |
 | `build/make-icons.py` | Draws the five icons from shapes; writes to `assets/icons/` |
 | `assets/icons/<key>.ico` | 16/24/32/48/64/128/256 px icon — embedded in the exe, shipped to the window and used by the shortcuts |
 | `assets/icons/<key>.png` | 256 px preview copy |

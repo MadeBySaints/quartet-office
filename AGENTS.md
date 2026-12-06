@@ -130,7 +130,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 88 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment
+npm test                  # node:test — 92 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, packaging manifest
 npm start                 # hub window (dev, all apps in one window)
 npm run docs              # docs-only window, same for sheets/slides/photos
 npm run package           # build all five portable exes (~8 min total)
@@ -222,7 +222,7 @@ redaction, then a project save and reopen that restores 5 layers at 64 × 48) an
 (the store is made to refuse only `quartet.file.*` writes: the indicator stays
 on "Not saved", the toast fires once, the open workbook still builds its XLSX,
 then the click-to-retry saves it and the payload reads back),
-`SMOKE_A11Y {"buttons":263,"unnamed":[],"themePressed":true,"opened":true,"labelled":true,"trappedForward":true,"trappedBack":true,"closed":true,"restored":true,"card":true,"cardOpened":true}`
+`SMOKE_A11Y {"buttons":256,"unnamed":[],"themePressed":true,"opener":true,"opened":true,"labelled":true,"trappedForward":true,"trappedBack":true,"closed":true,"restored":true,"card":true,"cardOpened":true}`
 (every button has an accessible name, the theme group reports `aria-pressed`,
 a modal traps Tab in both directions, closes with Escape and returns focus to
 its opener, and a file card opens from Enter),
@@ -278,10 +278,14 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
 - **`signExecutable: false`** keeps icon/version editing while skipping signing.
   Do not go back to `signAndEditExecutable: false` or the exe loses its icon.
 - **Installers are a separate target.** `npm run installer` builds NSIS setups
-  into `dist/installers/<key>/`; `npm run package` still makes portables. The
+  into `dist/installers/<key>/`; `npm run package` still makes portables. Both
+  read `desktop/package-config.js`, so a file cannot exist in one target and be
+  missing from the other (the installer once omitted `presenter.html`). The
   setup is per-user (no elevation), creates a "Quartet Office" Start Menu group
-  and an uninstaller, keeps `%APPDATA%\Quartet Office` on uninstall, and
-  registers only the app's own format (`.docx`, `.xlsx`, `.pptx`).
+  and an uninstaller, keeps `%APPDATA%\Quartet Office` on uninstall, and adds
+  the app's own format to Windows' Open With list (`.docx`, `.xlsx`, `.pptx`)
+  without taking over the user's default handler; `build/assoc-*.nsh` removes
+  those entries on uninstall.
 - **Unsigned means SmartScreen.** Until a code-signing certificate exists,
   Windows shows "Windows protected your PC" for the setup and the portable exe;
   the user chooses More info → Run anyway. Never claim the warning is gone.

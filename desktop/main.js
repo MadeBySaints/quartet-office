@@ -93,6 +93,37 @@ function requestedApp(argv){
   return APPS[name] ? name : null;
 }
 
+/* A file passed by the shell (a double-click on an associated document) opens
+   in the matching app. Paths are only accepted when they name a real file with
+   one of the three formats Quartet reads. */
+const ASSOCIATED_APPS = { ".docx": "docs", ".xlsx": "sheets", ".pptx": "slides" };
+let readAssociatedFile = null;
+
+function associatedFile(argv){
+  for(const arg of argv || []){
+    if(!arg || arg.charAt(0) === "-") continue;
+    const ext = path.extname(arg).toLowerCase();
+    if(!ASSOCIATED_APPS[ext]) continue;
+    try {
+      if(fs.statSync(arg).isFile()) return { path: path.resolve(arg), ext, app: ASSOCIATED_APPS[ext] };
+    } catch(e){ /* not a path we can open */ }
+  }
+  return null;
+}
+
+function deliverAssociatedFile(win, file){
+  const send = () => {
+    if(!readAssociatedFile || !win || win.isDestroyed()) return;
+    readAssociatedFile(file).then(payload => {
+      if(payload && payload.ok){
+        win.webContents.send("quartet:open-associated", Object.assign({ ext: file.ext }, payload));
+      }
+    }).catch(() => {});
+  };
+  if(win.webContents.isLoading()) win.webContents.once("did-finish-load", send);
+  else send();
+}
+
 /* ------------------------------------------------------------- protocol */
 
 protocol.registerSchemesAsPrivileged([{
@@ -1611,6 +1642,8 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
 } else {
   if(smoke) console.log("SMOKE_START profile=" + app.getPath("userData"));
   app.on("second-instance", (event, argv, workingDir, additionalData) => {
+    const file = associatedFile(argv);
+    if(file){ deliverAssociatedFile(openApp(file.app), file); return; }
     const wanted = additionalData && APPS[additionalData.app]
       ? additionalData.app
       : requestedApp(argv);
@@ -1866,6 +1899,88 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       return out;
     }
 
+    async function readXlsxFile(file){
+      try {
+        const stat = await fs.promises.stat(file);
+        if(stat.size > 50 * 1024 * 1024) return { ok: false, error: "That workbook is larger than 50 MB." };
+        const entries = zipEntries(await fs.promises.readFile(file));
+        const xml = {};
+        Object.keys(entries).forEach(name => {
+          if(/\.(xml|rels)$/i.test(name) && entries[name].length < 12 * 1024 * 1024){
+            xml[name] = entries[name].toString("utf8");
+          }
+        });
+        return { ok: true, name: path.basename(file), entries: xml };
+      } catch(e){
+        return { ok: false, error: "That file is not a readable .xlsx workbook." };
+      }
+    }
+
+    async function readPptxFile(file){
+      try {
+        const stat = await fs.promises.stat(file);
+        if(stat.size > 80 * 1024 * 1024) return { ok: false, error: "That deck is larger than 80 MB." };
+        const entries = zipEntries(await fs.promises.readFile(file));
+        const parts = {};
+        Object.keys(entries).forEach(name => {
+          if(!/^ppt\/(presentation\.xml|slides\/slide\d+\.xml|slides\/_rels\/slide\d+\.xml\.rels|slideMasters\/slideMaster\d+\.xml|slideMasters\/_rels\/slideMaster\d+\.xml\.rels|slideLayouts\/slideLayout\d+\.xml|theme\/[^/]+\.xml|_rels\/presentation\.xml\.rels)$/i.test(name)) return;
+          if(entries[name].length < 12 * 1024 * 1024) parts[name] = entries[name].toString("utf8");
+        });
+        if(!parts["ppt/presentation.xml"]) return { ok: false, error: "That file is not a readable .pptx deck." };
+        const media = {};
+        let budget = 40 * 1024 * 1024;
+        Object.keys(entries).forEach(name => {
+          if(!/^ppt\/media\/[^/]+$/i.test(name)) return;
+          const ext = (name.split(".").pop() || "").toLowerCase();
+          if(["png", "jpg", "jpeg", "gif", "bmp"].indexOf(ext) === -1) return;
+          const data = entries[name];
+          if(data.length > 8 * 1024 * 1024 || data.length > budget) return;
+          budget -= data.length;
+          const mime = ext === "jpg" || ext === "jpeg" ? "jpeg" : ext;
+          media[name] = "data:image/" + mime + ";base64," + data.toString("base64");
+        });
+        return { ok: true, name: path.basename(file), parts, media };
+      } catch(e){
+        return { ok: false, error: "That file is not a readable .pptx deck." };
+      }
+    }
+
+    async function readDocxFile(file){
+      try {
+        const stat = await fs.promises.stat(file);
+        if(stat.size > 50 * 1024 * 1024) return { ok: false, error: "That document is larger than 50 MB." };
+        const entries = zipEntries(await fs.promises.readFile(file));
+        const parts = {};
+        Object.keys(entries).forEach(name => {
+          if(!/^word\/(document\.xml|styles\.xml|numbering\.xml|header\d*\.xml|footer\d*\.xml)$/i.test(name) &&
+             !/^word\/_rels\/document\.xml\.rels$/i.test(name)) return;
+          if(entries[name].length < 12 * 1024 * 1024) parts[name] = entries[name].toString("utf8");
+        });
+        if(!parts["word/document.xml"]) return { ok: false, error: "That file is not a readable .docx document." };
+        const media = {};
+        let budget = 40 * 1024 * 1024;
+        let skipped = 0;
+        Object.keys(entries).forEach(name => {
+          if(!/^word\/media\/[^/]+$/i.test(name)) return;
+          const ext = (name.split(".").pop() || "").toLowerCase();
+          if(["png", "jpg", "jpeg", "gif", "bmp", "svg"].indexOf(ext) === -1){ skipped++; return; }
+          const data = entries[name];
+          if(data.length > 8 * 1024 * 1024 || data.length > budget){ skipped++; return; }
+          budget -= data.length;
+          const mime = ext === "jpg" || ext === "jpeg" ? "jpeg" : ext;
+          media[name] = "data:image/" + mime + ";base64," + data.toString("base64");
+        });
+        return { ok: true, name: path.basename(file), parts, media, skipped };
+      } catch(e){
+        return { ok: false, error: "That file is not a readable .docx document." };
+      }
+    }
+
+    /* The startup path and the Open dialog share one reader for each format. */
+    readAssociatedFile = file => file.ext === ".xlsx" ? readXlsxFile(file.path)
+      : file.ext === ".pptx" ? readPptxFile(file.path)
+      : readDocxFile(file.path);
+
     /* A link in a document asks for a browser, never a navigation of this
        window. The renderer cannot name a file or a local path here. */
     onCall("quartet:open-external", (event, url) => {
@@ -1899,21 +2014,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
         ? await dialog.showOpenDialog(owner, openOptions)
         : await dialog.showOpenDialog(openOptions);
       if(picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
-      const file = picked.filePaths[0];
-      try {
-        const stat = await fs.promises.stat(file);
-        if(stat.size > 50 * 1024 * 1024) return { ok: false, error: "That workbook is larger than 50 MB." };
-        const entries = zipEntries(await fs.promises.readFile(file));
-        const xml = {};
-        Object.keys(entries).forEach(name => {
-          if(/\.(xml|rels)$/i.test(name) && entries[name].length < 12 * 1024 * 1024){
-            xml[name] = entries[name].toString("utf8");
-          }
-        });
-        return { ok: true, name: path.basename(file), entries: xml };
-      } catch(e){
-        return { ok: false, error: "That file is not a readable .xlsx workbook." };
-      }
+      return readXlsxFile(picked.filePaths[0]);
     });
 
     /* ------------------------------------------------------ PPTX reading */
@@ -1931,33 +2032,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
         ? await dialog.showOpenDialog(owner, openOptions)
         : await dialog.showOpenDialog(openOptions);
       if(picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
-      const file = picked.filePaths[0];
-      try {
-        const stat = await fs.promises.stat(file);
-        if(stat.size > 80 * 1024 * 1024) return { ok: false, error: "That deck is larger than 80 MB." };
-        const entries = zipEntries(await fs.promises.readFile(file));
-        const parts = {};
-        Object.keys(entries).forEach(name => {
-          if(!/^ppt\/(presentation\.xml|slides\/slide\d+\.xml|slides\/_rels\/slide\d+\.xml\.rels|slideMasters\/slideMaster\d+\.xml|slideMasters\/_rels\/slideMaster\d+\.xml\.rels|slideLayouts\/slideLayout\d+\.xml|theme\/[^/]+\.xml|_rels\/presentation\.xml\.rels)$/i.test(name)) return;
-          if(entries[name].length < 12 * 1024 * 1024) parts[name] = entries[name].toString("utf8");
-        });
-        if(!parts["ppt/presentation.xml"]) return { ok: false, error: "That file is not a readable .pptx deck." };
-        const media = {};
-        let budget = 40 * 1024 * 1024;
-        Object.keys(entries).forEach(name => {
-          if(!/^ppt\/media\/[^/]+$/i.test(name)) return;
-          const ext = (name.split(".").pop() || "").toLowerCase();
-          if(["png", "jpg", "jpeg", "gif", "bmp"].indexOf(ext) === -1) return;
-          const data = entries[name];
-          if(data.length > 8 * 1024 * 1024 || data.length > budget) return;
-          budget -= data.length;
-          const mime = ext === "jpg" || ext === "jpeg" ? "jpeg" : ext;
-          media[name] = "data:image/" + mime + ";base64," + data.toString("base64");
-        });
-        return { ok: true, name: path.basename(file), parts, media };
-      } catch(e){
-        return { ok: false, error: "That file is not a readable .pptx deck." };
-      }
+      return readPptxFile(picked.filePaths[0]);
     });
 
     /* ------------------------------------------------------ PDF reading */
@@ -2048,35 +2123,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
         ? await dialog.showOpenDialog(owner, openOptions)
         : await dialog.showOpenDialog(openOptions);
       if(picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
-      const file = picked.filePaths[0];
-      try {
-        const stat = await fs.promises.stat(file);
-        if(stat.size > 50 * 1024 * 1024) return { ok: false, error: "That document is larger than 50 MB." };
-        const entries = zipEntries(await fs.promises.readFile(file));
-        const parts = {};
-        Object.keys(entries).forEach(name => {
-          if(!/^word\/(document\.xml|styles\.xml|numbering\.xml|header\d*\.xml|footer\d*\.xml)$/i.test(name) &&
-             !/^word\/_rels\/document\.xml\.rels$/i.test(name)) return;
-          if(entries[name].length < 12 * 1024 * 1024) parts[name] = entries[name].toString("utf8");
-        });
-        if(!parts["word/document.xml"]) return { ok: false, error: "That file is not a readable .docx document." };
-        const media = {};
-        let budget = 40 * 1024 * 1024;
-        let skipped = 0;
-        Object.keys(entries).forEach(name => {
-          if(!/^word\/media\/[^/]+$/i.test(name)) return;
-          const ext = (name.split(".").pop() || "").toLowerCase();
-          if(["png", "jpg", "jpeg", "gif", "bmp", "svg"].indexOf(ext) === -1){ skipped++; return; }
-          const data = entries[name];
-          if(data.length > 8 * 1024 * 1024 || data.length > budget){ skipped++; return; }
-          budget -= data.length;
-          const mime = ext === "jpg" || ext === "jpeg" ? "jpeg" : ext;
-          media[name] = "data:image/" + mime + ";base64," + data.toString("base64");
-        });
-        return { ok: true, name: path.basename(file), parts, media, skipped };
-      } catch(e){
-        return { ok: false, error: "That file is not a readable .docx document." };
-      }
+      return readDocxFile(picked.filePaths[0]);
     });
 
     /* --------------------------------------------------- version history */
@@ -2674,7 +2721,9 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       });
     });
 
-    const win = createWindow(packagedApp || requestedApp(process.argv));
+    const launch = associatedFile(process.argv);
+    const win = createWindow(packagedApp || (launch ? launch.app : requestedApp(process.argv)));
+    if(launch && (!packagedApp || packagedApp === launch.app)) deliverAssociatedFile(win, launch);
     if(smoke) runSmoke(win);
   });
 
