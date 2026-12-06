@@ -142,6 +142,10 @@ test("the clean-runner workflow verifies the installer and marks the card", () =
   assert.match(checks, /Quartet Office\.exe"/, "CI must smoke the single-window shell");
   assert.match(checks, /-Wait -PassThru/, "CI must wait for the GUI-subsystem smoke run");
   assert.match(checks, /if \(\$smoke\.ExitCode -ne 0\)/, "a failed smoke must fail the job");
+  assert.match(workflow, /\.\/desktop\/verify-upgrade\.ps1/);
+  assert.match(workflow, /shell: powershell/);
+  assert.ok(workflow.indexOf("verify-upgrade.ps1") < workflow.indexOf("verify-installers.ps1"),
+    "the upgrade fixture must run before the clean-install verifier");
   assert.match(workflow, /secrets\.BOARDHYDRA_API_KEY/);
   assert.match(workflow, /dueComplete = \$true/);
   assert.match(workflow, /if \(\$card\.dueComplete -ne \$true\)/);
@@ -174,4 +178,15 @@ test("the clean-runner workflow verifies the installer and marks the card", () =
   assert.match(verifier, /Uninstall left the Start Menu group/);
   assert.match(verifier, /\$sentinel = Join-Path \$profileDir/);
   assert.match(verifier, /Uninstall removed/);
+
+  const upgrade = fs.readFileSync(path.join(ROOT, "desktop", "verify-upgrade.ps1"), "utf8");
+  assert.match(upgrade, /if \(\$env:CI -ne "true"\)/);
+  assert.match(upgrade, /QuartetFixtureOffice/);
+  assert.match(upgrade, /QuartetFixtureOffice3/, "a v3 decoy must prove the version guard");
+  assert.match(upgrade, /Install-Interactive/);
+  assert.match(upgrade, /Install-Silent/);
+  assert.match(upgrade, /ToggleState -eq \[System\.Windows\.Automation\.ToggleState\]::On/);
+  assert.match(upgrade, /\/KEEP_APP_DATA/);
+  assert.match(upgrade, /Assert-Profile/);
+  assert.match(upgrade, /Assert-Associations/);
 });

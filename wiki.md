@@ -321,8 +321,12 @@ remove v3's Open With entries.
 
 A clean Windows runner verifies the target end to end.
 `.github/workflows/installers.yml` builds the setup, then runs
-`desktop/verify-installers.ps1`: it is installed silently, launched from its real
-Start Menu shortcut, uninstalled silently, and a sentinel in
+`desktop/verify-upgrade.ps1`, which creates five 2.4.1 uninstall keys behind stub
+uninstallers plus a 3.0 decoy, then runs the real setup through the interactive
+cleanup page and again with `/S`. The stubs record their arguments, remove their
+keys, and delete a fixture profile unless `/KEEP_APP_DATA` arrives; the decoy
+must never run. Then `desktop/verify-installers.ps1`: it is installed silently,
+launched from its real Start Menu shortcut, uninstalled silently, and a sentinel in
 `%APPDATA%\Quartet Office` must survive. The same pass checks the three Open With
 entries and that every association command points at the installed exe. On a
 green `main` run the workflow marks the BoardHydra installer card complete. The
