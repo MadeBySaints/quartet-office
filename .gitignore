@@ -15,5 +15,6 @@ __smoke.*
 # lore:start
 /.lore/
 .claude/settings.local.json
+/.mcp.json
 /.agents/mcp.json
 # lore:end

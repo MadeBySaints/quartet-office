@@ -1,6 +1,6 @@
 (function(){
   "use strict";
-  const { $, $$, store, files, toast, download, escapeHtml, ui, relTime } = App;
+  const { $, $$, store, files, toast, flash, download, escapeHtml, ui, relTime } = App;
 
   const ACCENTS = ["#c43e1c", "#2b579a", "#217346", "#5b5fc7", "#7b2d8e", "#1f2937"];
 
@@ -23,6 +23,7 @@
   const delImg = $("#slide-img-del");
   const notesEl = $("#slide-notes");
   const countEl = $("#slide-count");
+  const savedEl = $("#slide-saved");
   const present = $("#present");
   const sorter = $("#sorter");
 
@@ -30,6 +31,7 @@
   let deck = null;
   let index = 0;
   let selectedImage = null;
+  let selectedTable = null;
   let lastHost = null;
   let lastRange = null;
 
@@ -37,6 +39,9 @@
      one entry, so Ctrl+Z steps back a change rather than a keystroke. */
   let baseSnap = null;
   let pendingLabel = "";
+  let presenterOpen = false;
+  let presentationStarted = 0;
+  const presentChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("quartet-present") : null;
 
   const home = App.Home.mount("deck", listEl, { onNew: newDeck, onOpen: open });
 
@@ -51,6 +56,30 @@
   }
 
   function normalize(data){
+    const tableOf = raw => {
+      raw = raw && typeof raw === "object" ? raw : {};
+      const rows = Math.max(1, Math.min(10, Math.round(Number(raw.rows)) || 3));
+      const cols = Math.max(1, Math.min(8, Math.round(Number(raw.cols)) || 3));
+      const source = Array.isArray(raw.cells) ? raw.cells : [];
+      const cells = [];
+      for(let r = 0; r < rows; r++){
+        cells[r] = [];
+        for(let c = 0; c < cols; c++){
+          cells[r][c] = String((source[r] && source[r][c]) != null ? source[r][c] : "");
+        }
+      }
+      return {
+        id: String(raw.id || ("t" + Math.random().toString(36).slice(2, 8))),
+        x: Math.max(0, Math.min(100, Number(raw.x) || 6)),
+        y: Math.max(0, Math.min(100, Number(raw.y) || 44)),
+        w: Math.max(8, Math.min(100, Number(raw.w) || 88)),
+        h: Math.max(8, Math.min(100, Number(raw.h) || 36)),
+        rows: rows,
+        cols: cols,
+        header: raw.header !== false,
+        cells: cells
+      };
+    };
     const slides = Array.isArray(data.slides) && data.slides.length
       ? data.slides.map(s => ({
           title: s.title || "",
@@ -69,6 +98,7 @@
             h: Number(im.h) || 32
           })) : [],
           layout: LAYOUTS.indexOf(s.layout) === -1 ? "content" : s.layout,
+          tables: Array.isArray(s.tables) ? s.tables.map(tableOf) : [],
           builds: (function(map){
             const clean = {};
             if(map && typeof map === "object"){
@@ -86,6 +116,25 @@
       const n = Number(value);
       return isFinite(n) && n >= 70 && n <= 140 ? Math.round(n) : 100;
     };
+    /* A layout override stores only the fields it overrides. Empty strings and
+       null sizes inherit from the deck master, which inherits from the theme. */
+    const layoutOverride = raw => {
+      raw = raw && typeof raw === "object" ? raw : {};
+      const size = value => {
+        const n = Number(value);
+        return isFinite(n) && n >= 70 && n <= 140 ? Math.round(n) : null;
+      };
+      return {
+        bg: /^#[0-9a-f]{6}$/i.test(raw.bg || "") ? raw.bg : "",
+        ink: /^#[0-9a-f]{6}$/i.test(raw.ink || "") ? raw.ink : "",
+        font: ["serif", "sans", "mono"].indexOf(raw.font) === -1 ? "" : raw.font,
+        title: size(raw.title),
+        body: size(raw.body)
+      };
+    };
+    const rawLayouts = data.layouts && typeof data.layouts === "object" ? data.layouts : {};
+    const layouts = {};
+    LAYOUTS.forEach(key => { layouts[key] = layoutOverride(rawLayouts[key]); });
     const out = {
       accent: data.accent || ACCENTS[0],
       theme: THEMES[data.theme] ? data.theme : "crown",
@@ -99,6 +148,7 @@
         title: scale(rawMaster.title),
         body: scale(rawMaster.body)
       },
+      layouts,
       slides
     };
     out.index = Math.max(0, Math.min(out.index, slides.length - 1));
@@ -107,7 +157,7 @@
 
   function stateSnap(){
     return JSON.stringify({
-      accent: deck.accent, theme: deck.theme, master: deck.master,
+      accent: deck.accent, theme: deck.theme, master: deck.master, layouts: deck.layouts,
       transition: deck.transition, numbers: deck.numbers, slides: deck.slides
     });
   }
@@ -118,6 +168,7 @@
     deck.accent = st.accent;
     deck.theme = st.theme;
     deck.master = st.master || { bg: "", ink: "", font: "", title: 100, body: 100 };
+    deck.layouts = st.layouts || normalize({ slides: st.slides }).layouts;
     deck.transition = st.transition || "none";
     deck.numbers = !!st.numbers;
     deck.slides = st.slides;
@@ -140,8 +191,8 @@
     slide.bodyHtml = sBody.innerHTML;
     slide.notes = notesEl.value;
     deck.index = index;
-    files.save(fileId, {
-      accent: deck.accent, theme: deck.theme, master: deck.master, index,
+    const ok = files.save(fileId, {
+      accent: deck.accent, theme: deck.theme, master: deck.master, layouts: deck.layouts, index,
       transition: deck.transition, numbers: deck.numbers,
       slides: deck.slides
     }, deckName.value.trim() || "Untitled deck");
@@ -160,8 +211,10 @@
       }
     }
     pendingLabel = "";
+    flash(savedEl, ok);
   }
   const saveSoon = App.debounce(save, 400);
+  savedEl._retry = save;
 
   function applyCanvas(){
     const s = deck.slides[index];
@@ -170,6 +223,7 @@
     notesEl.value = s.notes || "";
     selectedImage = null;
     renderImages(s, $("#slide-images"), true);
+    renderTables(s, $("#slide-tables"), true);
     applyMaster();
     renderBuilds(s);
     updateNumbers();
@@ -241,26 +295,46 @@
       .toString(16).padStart(2, "0")).join("");
   }
 
-  function masterValues(){
+  /* Resolve the style stack for one layout: the slide's layout override first,
+     then the deck master, then the theme. A layout override is sparse, so an
+     override of just the background still keeps the master ink and type scale. */
+  function masterValues(layout){
     const fallback = THEMES[deck && deck.theme] || THEMES.crown;
     const m = (deck && deck.master) || {};
-    const bg = m.bg || fallback.bg;
-    const ink = m.ink || (m.bg ? readableInk(bg, fallback.ink) : fallback.ink);
+    const o = (layout && deck && deck.layouts && deck.layouts[layout]) || {};
+    const bg = o.bg || m.bg || fallback.bg;
+    const baseInk = m.ink || fallback.ink;
+    const ink = o.ink || m.ink || (o.bg || m.bg ? readableInk(bg, fallback.ink) : fallback.ink);
+    const changed = !!(o.bg || o.ink || m.bg || m.ink);
     return {
       bg: bg,
       ink: ink,
-      muted: m.bg || m.ink ? mutedInk(ink, bg) : fallback.muted,
-      font: m.font || "",
-      family: FONTS[m.font] || "",
-      title: m.title || 100,
-      body: m.body || 100
+      muted: changed ? mutedInk(ink, bg) : fallback.muted,
+      font: o.font || m.font || "",
+      family: FONTS[o.font || m.font] || "",
+      title: o.title || m.title || 100,
+      body: o.body || m.body || 100,
+      baseInk: baseInk
     };
+  }
+
+  function masterValuesFor(slide){
+    return masterValues(slide && slide.layout);
+  }
+
+  let masterScope = "";
+
+  function masterTarget(){
+    if(!deck) return {};
+    return masterScope ? (deck.layouts[masterScope] || {}) : (deck.master || {});
   }
 
   function paintMaster(){
     if(!deck) return;
-    const m = deck.master || {};
-    const values = masterValues();
+    const m = masterTarget();
+    const values = masterScope ? masterValues(masterScope) : masterValues();
+    const scope = $("#master-scope");
+    if(scope) scope.value = masterScope;
     const bgOn = $("#master-bg-on"), bg = $("#master-bg");
     const inkOn = $("#master-ink-on"), ink = $("#master-ink");
     if(bgOn) bgOn.checked = !!m.bg;
@@ -279,22 +353,29 @@
 
   function applyMaster(){
     if(!deck) return;
-    const m = deck.master || {};
-    const values = masterValues();
+    const slide = deck.slides[index] || {};
+    const values = masterValuesFor(slide);
     $$(".stage .slide, #present .slide").forEach(el => {
       el.style.setProperty("--slide-bg", values.bg);
       el.style.setProperty("--slide-ink", values.ink);
       el.style.setProperty("--slide-muted", values.muted);
-      el.dataset.masterFont = m.font || "";
-      el.style.setProperty("--master-title", (m.title || 100) / 100);
-      el.style.setProperty("--master-body", (m.body || 100) / 100);
+      el.dataset.masterFont = values.font || "";
+      el.style.setProperty("--master-title", (values.title || 100) / 100);
+      el.style.setProperty("--master-body", (values.body || 100) / 100);
     });
     paintMaster();
   }
 
   function masterEdit(patch, label){
     if(!fileId || !deck) return;
-    deck.master = Object.assign({ bg: "", ink: "", font: "", title: 100, body: 100 }, deck.master, patch);
+    if(masterScope){
+      deck.layouts = deck.layouts || {};
+      deck.layouts[masterScope] = Object.assign(
+        { bg: "", ink: "", font: "", title: null, body: null },
+        deck.layouts[masterScope] || {}, patch);
+    } else {
+      deck.master = Object.assign({ bg: "", ink: "", font: "", title: 100, body: 100 }, deck.master, patch);
+    }
     pendingLabel = label || "Edit master";
     applyMaster();
     save();
@@ -380,6 +461,154 @@
       host.appendChild(box);
     });
   }
+
+  /* -------------------------------------------------------- slide tables */
+
+  function selectedTableData(){
+    if(!deck || !selectedTable) return null;
+    const slide = deck.slides[index];
+    return slide ? (slide.tables || []).filter(t => t.id === selectedTable)[0] || null : null;
+  }
+
+  function paintTablePanel(){
+    const panel = $("#table-panel");
+    const table = selectedTableData();
+    if(!panel) return;
+    panel.hidden = !table;
+    if(!table) return;
+    const rows = $("#table-rows"), cols = $("#table-cols"), header = $("#table-header");
+    if(rows) rows.value = table.rows;
+    if(cols) cols.value = table.cols;
+    if(header) header.checked = !!table.header;
+  }
+
+  function selectTable(id){
+    selectedTable = id;
+    $$("#slide-tables .slide-table").forEach(el => el.classList.toggle("on", el.dataset.id === id));
+    paintTablePanel();
+  }
+
+  function renderTables(slide, host, editable){
+    if(!host || !slide) return;
+    host.innerHTML = "";
+    (slide.tables || []).forEach(table => {
+      const box = document.createElement("div");
+      box.className = "slide-table" + (editable && table.id === selectedTable ? " on" : "");
+      box.dataset.id = table.id;
+      box.style.left = table.x + "%";
+      box.style.top = table.y + "%";
+      box.style.width = table.w + "%";
+      box.style.height = table.h + "%";
+      box.style.setProperty("--slide-accent", deck.accent);
+      box.style.setProperty("--slide-accent-ink", readableInk(deck.accent, "#f7f4ff"));
+
+      const el = document.createElement("table");
+      const body = document.createElement("tbody");
+      for(let r = 0; r < table.rows; r++){
+        const tr = document.createElement("tr");
+        for(let c = 0; c < table.cols; c++){
+          const cell = document.createElement(table.header && r === 0 ? "th" : "td");
+          cell.textContent = table.cells[r][c] || "";
+          cell.dataset.r = r;
+          cell.dataset.c = c;
+          if(editable){
+            cell.contentEditable = "true";
+            cell.spellcheck = true;
+            cell.addEventListener("focus", () => selectTable(table.id));
+            cell.addEventListener("input", () => {
+              table.cells[r][c] = (cell.innerText || "").replace(/\u00a0/g, " ").replace(/\n+$/, "");
+              saveSoon();
+            });
+          }
+          tr.appendChild(cell);
+        }
+        body.appendChild(tr);
+      }
+      el.appendChild(body);
+      box.appendChild(el);
+      if(editable) box.addEventListener("pointerdown", () => selectTable(table.id));
+      host.appendChild(box);
+    });
+    paintTablePanel();
+  }
+
+  function tableResize(table, rows, cols){
+    rows = Math.max(1, Math.min(10, Math.round(rows) || table.rows));
+    cols = Math.max(1, Math.min(8, Math.round(cols) || table.cols));
+    const cells = [];
+    for(let r = 0; r < rows; r++){
+      cells[r] = [];
+      for(let c = 0; c < cols; c++){
+        cells[r][c] = (table.cells[r] && table.cells[r][c]) || "";
+      }
+    }
+    table.rows = rows;
+    table.cols = cols;
+    table.cells = cells;
+  }
+
+  $("#slide-table").addEventListener("click", () => {
+    if(!fileId || !deck) return;
+    const table = {
+      id: "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      x: 6, y: 44, w: 88, h: 36, rows: 3, cols: 3, header: true,
+      cells: [
+        ["Header 1", "Header 2", "Header 3"],
+        ["", "", ""],
+        ["", "", ""]
+      ]
+    };
+    deck.slides[index].tables = deck.slides[index].tables || [];
+    deck.slides[index].tables.push(table);
+    selectedTable = table.id;
+    pendingLabel = "Insert table";
+    renderTables(deck.slides[index], $("#slide-tables"), true);
+    save();
+    toast("Table added — click a cell to type; header row is styled");
+  });
+
+  $("#table-rows").addEventListener("change", e => {
+    const table = selectedTableData();
+    if(!table) return;
+    tableResize(table, Number(e.target.value), table.cols);
+    pendingLabel = "Resize table";
+    renderTables(deck.slides[index], $("#slide-tables"), true);
+    save();
+  });
+
+  $("#table-cols").addEventListener("change", e => {
+    const table = selectedTableData();
+    if(!table) return;
+    tableResize(table, table.rows, Number(e.target.value));
+    pendingLabel = "Resize table";
+    renderTables(deck.slides[index], $("#slide-tables"), true);
+    save();
+  });
+
+  $("#table-header").addEventListener("change", e => {
+    const table = selectedTableData();
+    if(!table) return;
+    table.header = e.target.checked;
+    pendingLabel = "Table header";
+    renderTables(deck.slides[index], $("#slide-tables"), true);
+    save();
+  });
+
+  $("#table-delete").addEventListener("click", () => {
+    if(!deck || !selectedTable) return;
+    const slide = deck.slides[index];
+    slide.tables = (slide.tables || []).filter(t => t.id !== selectedTable);
+    selectedTable = null;
+    pendingLabel = "Delete table";
+    renderTables(slide, $("#slide-tables"), true);
+    save();
+  });
+
+  $("#table-close").addEventListener("click", () => {
+    selectedTable = null;
+    $$("#slide-tables .slide-table").forEach(el => el.classList.remove("on"));
+    paintTablePanel();
+  });
 
   function startImageDrag(event, im, host, box, resizing){
     if(!fileId || !deck) return;
@@ -482,6 +711,7 @@
       el.dataset.theme = deck.theme;
       el.dataset.layout = layout;
     });
+    applyMaster();
     const layoutSel = $("#slide-layout");
     if(layoutSel) layoutSel.value = layout;
     const themeSel = $("#deck-theme");
@@ -549,6 +779,7 @@
 
     fileId = id;
     deck = normalize(data);
+    selectedTable = null;
     index = deck.index;
     deckName.value = data.name || "Untitled deck";
     if(App.singleApp) document.title = (data.name || "Untitled deck") + " · Quartet Slides";
@@ -598,6 +829,7 @@
   function loadSlide(i){
     if(!deck || i < 0 || i >= deck.slides.length || i === index) return;
     save();
+    selectedTable = null;
     index = i;
     deck.index = i;
     applyCanvas();
@@ -619,6 +851,7 @@
       img: slide.img || "",
       images: slide.images || [],
       layout: slide.layout || "content",
+      tables: slide.tables || [],
       anim: slide.anim || "none"
     });
     index++;
@@ -649,6 +882,7 @@
       img: src.img || "",
       images: (src.images || []).map(im => Object.assign({}, im, { id: "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) })),
       layout: src.layout || "content",
+      tables: (src.tables || []).map(t => JSON.parse(JSON.stringify(t))),
       anim: src.anim || "none"
     });
     index++;
@@ -722,12 +956,63 @@
         accent: data.accent || ACCENTS[0],
         theme: nearestTheme(data.background),
         index: 0, transition: "none", numbers: !!data.numbers,
-        master: { bg: "", ink: "", font: "", title: 100, body: 100 },
+        master: data.master || { bg: "", ink: "", font: "", title: 100, body: 100 },
+        layouts: data.layouts || {},
         slides: data.slides
       });
       open(meta.id);
       toast("Imported " + data.slides.length + (data.slides.length === 1 ? " slide" : " slides"));
     }).catch(() => toast("Could not read that deck."));
+  });
+
+  function imageDeck(name, sources){
+    const slides = sources.map(src => ({
+      title: "", body: "", titleHtml: "", bodyHtml: "", notes: "", img: "",
+      layout: "blank", tables: [], builds: {},
+      images: [{
+        id: "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        src: src, x: 0, y: 0, w: 100, h: 100
+      }]
+    }));
+    const meta = files.create("deck", name, {
+      accent: ACCENTS[0], theme: "crown", index: 0, transition: "none", numbers: false,
+      master: { bg: "#ffffff", ink: "#241f35", font: "", title: 100, body: 100 },
+      layouts: {}, slides: slides
+    });
+    open(meta.id);
+    return meta;
+  }
+
+  $("#slide-import-pdf").addEventListener("click", () => {
+    const api = window.desktop && window.desktop.pdf && window.desktop.pdf.importPages;
+    if(!api){ toast("PDF import needs the Quartet desktop app."); return; }
+    toast("Rendering PDF pages…");
+    window.desktop.pdf.importPages().then(res => {
+      if(!res || !res.ok){
+        if(res && !res.canceled) toast(res.error || "Could not render that PDF.");
+        return;
+      }
+      if(!res.pages || !res.pages.length){ toast("That PDF had no pages to import."); return; }
+      imageDeck(String(res.name || "Imported PDF").replace(/\.[a-z]+$/i, ""), res.pages);
+      toast("Imported " + res.pages.length + (res.pages.length === 1 ? " PDF page" : " PDF pages") +
+        (res.pageCount > res.pages.length ? " (first " + res.pages.length + " of " + res.pageCount + ")" : ""));
+    }).catch(() => toast("Could not render that PDF."));
+  });
+
+  $("#slide-import-images").addEventListener("click", () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/png,image/jpeg,image/gif,image/webp";
+    input.multiple = true;
+    input.addEventListener("change", () => {
+      const picked = Array.prototype.slice.call(input.files || [], 0, 20);
+      if(!picked.length) return;
+      Promise.all(picked.map(file => App.readFile(file, "dataurl"))).then(sources => {
+        imageDeck("Imported images", sources);
+        toast("Imported " + sources.length + (sources.length === 1 ? " image slide" : " image slides"));
+      }).catch(() => toast("Could not read those images."));
+    });
+    input.click();
   });
 
   $("#slide-from-chart").addEventListener("click", () => {
@@ -855,12 +1140,18 @@
     if(panel) panel.hidden = true;
   });
   $("#master-reset").addEventListener("click", () =>
-    masterEdit({ bg: "", ink: "", font: "", title: 100, body: 100 }, "Reset master"));
+    masterEdit(masterScope
+      ? { bg: "", ink: "", font: "", title: null, body: null }
+      : { bg: "", ink: "", font: "", title: 100, body: 100 }, "Reset master"));
+  $("#master-scope").addEventListener("change", e => {
+    masterScope = LAYOUTS.indexOf(e.target.value) === -1 ? "" : e.target.value;
+    paintMaster();
+  });
   $("#master-bg-on").addEventListener("change", e =>
-    masterEdit({ bg: e.target.checked ? masterValues().bg : "" }, "Master background"));
+    masterEdit({ bg: e.target.checked ? masterValues(masterScope || undefined).bg : "" }, "Master background"));
   $("#master-bg").addEventListener("input", e => masterEdit({ bg: e.target.value }, "Master background"));
   $("#master-ink-on").addEventListener("change", e =>
-    masterEdit({ ink: e.target.checked ? masterValues().ink : "" }, "Master text colour"));
+    masterEdit({ ink: e.target.checked ? masterValues(masterScope || undefined).ink : "" }, "Master text colour"));
   $("#master-ink").addEventListener("input", e => masterEdit({ ink: e.target.value }, "Master text colour"));
   $("#master-font").addEventListener("change", e => masterEdit({ font: e.target.value }, "Master font"));
   $("#master-title").addEventListener("input", e => masterEdit({ title: Number(e.target.value) }, "Master title size"));
@@ -915,11 +1206,18 @@
   function showPresent(){
     save();
     const s = deck.slides[index];
+    if(!presentationStarted) presentationStarted = Date.now();
+    if(!presenterOpen && window.desktop && window.desktop.presenter){
+      presenterOpen = true;
+      const request = window.desktop.presenter.open();
+      if(request && request.catch) request.catch(() => { presenterOpen = false; });
+    }
     const pTitle = $("#present-title");
     const pBody = $("#present-body");
     if(s.titleHtml) pTitle.innerHTML = s.titleHtml; else pTitle.textContent = s.title;
     if(s.bodyHtml) pBody.innerHTML = s.bodyHtml; else pBody.textContent = s.body;
     renderImages(s, $("#present-images"), false);
+    renderTables(s, $("#present-tables"), false);
     updateNumbers();
 
     const pImg = $("#present-img");
@@ -952,13 +1250,51 @@
        slide's hidden elements do not stay hidden. */
     clearBuildMarks();
     buildSteps = buildTargets(s).filter(target => s.builds && s.builds[target.key]).map(target => ({
-      el: presentTarget(target.key), fx: s.builds[target.key], shown: false
+      key: target.key, el: presentTarget(target.key), fx: s.builds[target.key], shown: false
     })).filter(step => step.el);
     buildSteps.forEach(step => {
       step.el.classList.remove("build-show");
       step.el.removeAttribute("data-buildfx");
       step.el.classList.add("build-pending");
     });
+    postPresentState();
+  }
+
+  function slidePayload(s){
+    if(!s) return null;
+    return {
+      title: s.title || "", body: s.body || "",
+      titleHtml: s.titleHtml || "", bodyHtml: s.bodyHtml || "",
+      notes: s.notes || "", img: s.img || "",
+      images: s.images || [], tables: s.tables || [],
+      layout: s.layout || "content", builds: s.builds || {}
+    };
+  }
+
+  function postPresentState(){
+    if(!presentChannel || !deck || !present.classList.contains("on")) return;
+    const s = deck.slides[index];
+    presentChannel.postMessage({
+      type: "state",
+      deckName: deckName.value.trim() || "Slides",
+      index: index,
+      total: deck.slides.length,
+      startedAt: presentationStarted,
+      accent: deck.accent,
+      numbers: !!deck.numbers,
+      theme: masterValuesFor(s),
+      slide: slidePayload(s),
+      next: slidePayload(deck.slides[index + 1] || null),
+      shownBuilds: buildSteps.filter(step => step.shown).map(step => step.key)
+    });
+  }
+
+  function closePresent(){
+    present.classList.remove("on");
+    if(presentChannel) presentChannel.postMessage({ type: "closed" });
+    if(window.desktop && window.desktop.presenter) window.desktop.presenter.close();
+    presenterOpen = false;
+    presentationStarted = 0;
   }
 
   function revealNextBuild(){
@@ -968,6 +1304,7 @@
     step.el.classList.remove("build-pending");
     step.el.classList.add("build-show");
     step.el.dataset.buildfx = step.fx;
+    postPresentState();
     return true;
   }
 
@@ -987,12 +1324,12 @@
   present.addEventListener("click", advancePresent);
   present.addEventListener("contextmenu", e => {
     e.preventDefault();
-    present.classList.remove("on");
+    closePresent();
   });
 
   document.addEventListener("keydown", e => {
     if(!present.classList.contains("on")) return;
-    if(e.key === "Escape") present.classList.remove("on");
+    if(e.key === "Escape") closePresent();
     if(e.key === "ArrowRight" || e.key === " " || e.key === "PageDown"){
       e.preventDefault();
       advancePresent();
@@ -1002,6 +1339,20 @@
       if(index > 0){ loadSlide(index - 1); showPresent(); }
     }
   });
+
+  if(presentChannel){
+    presentChannel.onmessage = event => {
+      const message = event.data || {};
+      if(!present.classList.contains("on")) return;
+      if(message.type === "ready" || message.type === "ask") postPresentState();
+      else if(message.type === "next") advancePresent();
+      else if(message.type === "prev"){
+        if(index > 0){ loadSlide(index - 1); showPresent(); }
+      } else if(message.type === "end" || message.type === "presenter-closed"){
+        closePresent();
+      }
+    };
+  }
 
   /* ------------------------------------------------------------ sorter */
 
@@ -1081,8 +1432,26 @@
 
   /* ------------------------------------------------------------ PDF */
 
+  function tablePrint(t, theme){
+    const head = readableInk(deck.accent, "#f7f4ff");
+    const headCell = "background:" + deck.accent + ";color:" + head + ";font-weight:700;";
+    const rows = [];
+    for(let r = 0; r < t.rows; r++){
+      const cells = [];
+      for(let c = 0; c < t.cols; c++){
+        const style = "border:1px solid " + theme.muted + ";padding:3pt 4pt;vertical-align:top;" +
+          (t.header && r === 0 ? headCell : "color:" + theme.ink + ";");
+        cells.push('<td style="' + style + '">' + escapeHtml(t.cells[r][c] || "") + "</td>");
+      }
+      rows.push("<tr>" + cells.join("") + "</tr>");
+    }
+    return '<div style="position:absolute;left:' + t.x + '%;top:' + t.y + '%;width:' + t.w +
+      '%;height:' + t.h + '%;z-index:2"><table style="width:100%;height:100%;border-collapse:collapse;' +
+      'table-layout:fixed;font-size:10pt">' + rows.join("") + "</table></div>";
+  }
+
   function slidePrint(s, i){
-    const theme = masterValues();
+    const theme = masterValuesFor(s);
     const family = theme.family || "Georgia, serif";
     const images = (s.images || []).map(im =>
       '<div style="position:absolute;left:' + im.x + '%;top:' + im.y + '%;width:' + im.w + '%;height:' + im.h +
@@ -1090,10 +1459,11 @@
     const chart = s.img
       ? '<img src="' + s.img + '" style="max-height:38%;max-width:100%;align-self:center;object-fit:contain">'
       : "";
+    const tables = (s.tables || []).map(t => tablePrint(t, theme)).join("");
     return '<section style="position:relative;width:13.333in;height:7.5in;box-sizing:border-box;overflow:hidden;' +
       'background:' + theme.bg + ';color:' + theme.ink + ';padding:0.45in 0.65in;display:flex;flex-direction:column;' +
       'gap:0.14in;border-top:0.07in solid ' + deck.accent + '">' +
-      images +
+      images + tables +
       '<div style="position:relative;z-index:1;font:700 ' + (26 * theme.title / 100) + 'pt ' + family + ';line-height:1.2">' +
       (s.titleHtml || escapeHtml(s.title)) + "</div>" + chart +
       '<div style="position:relative;z-index:1;font:' + (14 * theme.body / 100) + 'pt/1.55 ' +
@@ -1110,7 +1480,8 @@
     const name = deckName.value.trim() || "Slides";
     toast("Building the PowerPoint deck…");
     App.pptx.build(deck, { name: name, theme: THEMES[deck.theme] || THEMES.crown,
-      accent: deck.accent, numbers: !!deck.numbers, master: masterValues() }).then(bytes => {
+      accent: deck.accent, numbers: !!deck.numbers, master: masterValues(),
+      transition: deck.transition, masters: deck.slides.map(s => masterValuesFor(s)) }).then(bytes => {
       download(name + ".pptx", bytes,
         "application/vnd.openxmlformats-officedocument.presentationml.presentation");
       toast("PowerPoint deck exported");
@@ -1151,6 +1522,18 @@
     show(){ if(!fileId) setMode(false); },
     commit(){ save(); },
     images(){ return deck && deck.slides[index] ? (deck.slides[index].images || []).length : 0; },
+    tables(){ return deck && deck.slides[index] ? (deck.slides[index].tables || []).length : 0; },
+    present(){ if(fileId) showPresent(); },
+    stopPresent(){ closePresent(); },
+    buildPptx(){
+      if(!deck) return null;
+      save();
+      return App.pptx.build(deck, {
+        name: deckName.value.trim() || "Slides", theme: THEMES[deck.theme] || THEMES.crown,
+        accent: deck.accent, numbers: !!deck.numbers, master: masterValues(),
+        transition: deck.transition, masters: deck.slides.map(s => masterValuesFor(s))
+      });
+    },
     refresh(){ if(!fileId) setMode(false); },
     setLayout(name){
       if(!fileId || !deck) return null;

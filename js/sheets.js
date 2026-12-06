@@ -58,259 +58,16 @@
     return { r1: Math.min(r1, r2), c1: Math.min(c1, c2), r2: Math.max(r1, r2), c2: Math.max(c1, c2) };
   }
 
-  function blankTab(name){ return { name, cells: {}, style: {}, charts: [], rules: [], merges: [], widths: {}, heights: {} }; }
+  function blankTab(name){ return { name, cells: {}, style: {}, charts: [], rules: [], validations: [], merges: [], widths: {}, heights: {} }; }
   const tab = () => (book ? book.tabs[book.active] : null);
   const rawIn = (t, ref) => ((t.cells[ref] || "") + "").trim();
   const raw = ref => { const t = tab(); return t ? rawIn(t, ref) : ""; };
 
   /* ------------------------------------------------------------ formulas */
 
-  const FUNCS = {
-    SUM: function(){ return Array.prototype.reduce.call(arguments, (s, v) => s + (Number(v) || 0), 0); },
-    AVERAGE: function(){
-      const n = Array.prototype.map.call(arguments, Number).filter(v => !isNaN(v));
-      return n.length ? n.reduce((s, v) => s + v, 0) / n.length : 0;
-    },
-    MIN: function(){
-      const n = Array.prototype.map.call(arguments, Number).filter(v => !isNaN(v));
-      return n.length ? Math.min.apply(null, n) : 0;
-    },
-    MAX: function(){
-      const n = Array.prototype.map.call(arguments, Number).filter(v => !isNaN(v));
-      return n.length ? Math.max.apply(null, n) : 0;
-    },
-    MEDIAN: function(){
-      const n = Array.prototype.map.call(arguments, Number).filter(v => !isNaN(v)).sort((a, b) => a - b);
-      if(!n.length) return 0;
-      const m = Math.floor(n.length / 2);
-      return n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2;
-    },
-    PRODUCT: function(){
-      return Array.prototype.reduce.call(arguments, (p, v) => p * (Number(v) || 0), 1);
-    },
-    COUNT: function(){ return Array.prototype.filter.call(arguments, v => v !== "" && !isNaN(parseFloat(v))).length; },
-    COUNTA: function(){ return Array.prototype.filter.call(arguments, v => v !== "").length; },
-    ROUND: function(x, n){
-      const p = Math.pow(10, Number(n) || 0);
-      return Math.round(Number(x) * p) / p;
-    },
-    TRUNC: function(x){ return Math.trunc(Number(x)); },
-    ABS: function(x){ return Math.abs(Number(x)); },
-    SQRT: function(x){ return Math.sqrt(Number(x)); },
-    POWER: function(x, y){ return Math.pow(Number(x), Number(y)); },
-    IF: function(c, a, b){ return c ? a : b; },
-    IFERROR: function(a, b){ return (a === "#ERROR" || a == null) ? b : a; },
-    MOD: function(a, b){ return Number(b) ? Number(a) % Number(b) : 0; },
-    INT: function(x){ return Math.floor(Number(x)); },
-    SIGN: function(x){ return Math.sign(Number(x)); },
-    ROUNDUP: function(x, n){ const p = Math.pow(10, Number(n) || 0); return Math.ceil(Number(x) * p) / p; },
-    ROUNDDOWN: function(x, n){ const p = Math.pow(10, Number(n) || 0); return Math.floor(Number(x) * p) / p; },
-    LEN: function(s){ return String(s == null ? "" : s).length; },
-    LEFT: function(s, n){ return String(s == null ? "" : s).slice(0, Number(n) || 1); },
-    RIGHT: function(s, n){ return String(s == null ? "" : s).slice(-(Number(n) || 1)); },
-    MID: function(s, at, n){ return String(s == null ? "" : s).substr((Number(at) || 1) - 1, Number(n) || 0); },
-    UPPER: function(s){ return String(s == null ? "" : s).toUpperCase(); },
-    LOWER: function(s){ return String(s == null ? "" : s).toLowerCase(); },
-    TRIM: function(s){ return String(s == null ? "" : s).trim(); },
-    CONCAT: function(){ return Array.prototype.join.call(arguments, ""); },
-    CONCATENATE: function(){ return Array.prototype.join.call(arguments, ""); },
-    VALUE: function(s){ const n = parseFloat(String(s == null ? "" : s).replace(/[$,%\s]/g, "")); return isNaN(n) ? 0 : n; }
-  };
-
-  const FN_NAMES = Object.keys(FUNCS).sort((a, b) => b.length - a.length);
-  const RANGE_FNS = ["SUM", "AVERAGE", "MIN", "MAX", "MEDIAN", "COUNT", "COUNTA", "PRODUCT"]
-    .sort((a, b) => b.length - a.length);
-  const RANGE_RE = new RegExp("\\b(" + RANGE_FNS.join("|") + ")\\(\\s*([A-Z]+\\d+)\\s*:\\s*([A-Z]+\\d+)\\s*\\)", "g");
-  const FN_RE = new RegExp("\\b(" + FN_NAMES.join("|") + ")\\b", "g");
-
-  /* ---------------------------------------------- references and values */
-
-  /* A reference may name another sheet ($ is ignored): A1, $A$1, Sheet2!B4,
-     'Q4 plan'!C2. Sheet names with spaces need quotes in the cell text. */
-  function refParts(text){
-    const m = /^(?:(?:'([^']+)'|([A-Z0-9_ .-]+))!)?\$?([A-Z]{1,3})\$?(\d{1,5})$/
-      .exec(String(text == null ? "" : text).trim().toUpperCase());
-    if(!m) return null;
-    const c = colIndex(m[3]);
-    const r = parseInt(m[4], 10) - 1;
-    if(c < 0 || r < 0 || r > MAX_ROWS || c > MAX_COLS) return null;
-    return { sheet: (m[1] || m[2] || "").trim(), r: r, c: c };
-  }
-
-  function tabFor(name, fallback){
-    if(!name) return fallback;
-    const want = String(name).replace(/^'+|'+$/g, "").trim().toLowerCase();
-    return (book ? book.tabs : []).filter(t => String(t.name || "").trim().toLowerCase() === want)[0] || fallback;
-  }
-
-  function cellRefIn(text, fallback){
-    const p = refParts(text);
-    if(!p) return null;
-    return { tab: tabFor(p.sheet, fallback), ref: refOf(p.r, p.c), r: p.r, c: p.c };
-  }
-
-  function rangeCells(text, fallback){
-    const halves = String(text || "").split(":");
-    const a = cellRefIn(halves[0], fallback);
-    const b = cellRefIn(halves[1] || halves[0], a ? a.tab : fallback);
-    if(!a || !b || !a.tab || !b.tab || a.tab !== b.tab) return null;
-    const out = [];
-    for(let r = Math.min(a.r, b.r); r <= Math.max(a.r, b.r); r++){
-      for(let c = Math.min(a.c, b.c); c <= Math.max(a.c, b.c); c++) out.push({ tab: a.tab, ref: refOf(r, c) });
-    }
-    return out;
-  }
-
-  function aggregate(fn, items, seen){
-    const numbers = [];
-    let filled = 0;
-    items.forEach(item => {
-      const text = rawIn(item.tab, item.ref);
-      if(text !== "") filled++;
-      if(text === "") return;
-      const raw = valueIn(item.tab, item.ref, new Set(seen));
-      if(typeof raw === "number" && isFinite(raw)) numbers.push(raw);
-    });
-    if(fn === "COUNT") return numbers.length;
-    if(fn === "COUNTA") return filled;
-    if(!numbers.length) return 0;
-    if(fn === "SUM") return numbers.reduce((s, v) => s + v, 0);
-    if(fn === "PRODUCT") return numbers.reduce((p, v) => p * v, 1);
-    if(fn === "AVERAGE") return numbers.reduce((s, v) => s + v, 0) / numbers.length;
-    if(fn === "MIN") return Math.min.apply(null, numbers);
-    if(fn === "MAX") return Math.max.apply(null, numbers);
-    if(fn === "MEDIAN"){
-      const s = numbers.slice().sort((a, b) => a - b);
-      const mid = Math.floor(s.length / 2);
-      return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-    }
-    return 0;
-  }
-
-  function criterion(text){
-    const m = /^(>=|<=|<>|>|<|=)?\s*(.*)$/.exec(String(text == null ? "" : text).trim());
-    const op = m[1] || "=";
-    let target = m[2].trim();
-    if(target.length > 1 && ((target.charAt(0) === '"' && target.charAt(target.length - 1) === '"') ||
-        (target.charAt(0) === "'" && target.charAt(target.length - 1) === "'"))){
-      target = target.slice(1, -1);
-    }
-    const num = parseFloat(target);
-    return { op: op, target: target, num: isNaN(num) ? null : num };
-  }
-
-  function matchesCriterion(value, crit){
-    const empty = value === "" || value == null;
-    if(crit.op === "=") return empty ? crit.target === "" : String(value).toLowerCase() === String(crit.target).toLowerCase();
-    if(crit.op === "<>") return empty ? crit.target !== "" : String(value).toLowerCase() !== String(crit.target).toLowerCase();
-    const numeric = crit.num != null && typeof value === "number";
-    const a = numeric ? value : (empty ? "" : String(value).toLowerCase());
-    const b = numeric ? crit.num : crit.target.toLowerCase();
-    if(crit.op === ">") return a > b;
-    if(crit.op === "<") return a < b;
-    if(crit.op === ">=") return a >= b;
-    if(crit.op === "<=") return a <= b;
-    return false;
-  }
-
-  function valueIn(t, ref, seen){
-    seen = seen || new Set();
-    const p = refParts(ref);
-    if(!p) return "#ERROR";
-    const target = tabFor(p.sheet, t);
-    if(!target) return "#ERROR";
-    const self = refOf(p.r, p.c);
-    const key = (target.name || "") + "!" + self;
-    const text = rawIn(target, self);
-    if(text === "") return 0;
-    if(text.charAt(0) !== "="){
-      const n = parseFloat(String(text).replace(/,/g, ""));
-      return isNaN(n) ? 0 : n;
-    }
-    if(seen.has(key)) return "#ERROR";
-    seen.add(key);
-
-    let expr = text.slice(1).toUpperCase();
-
-    /* Named ranges expand to their stored reference before anything else, so a
-       name works anywhere a range or cell does (aggregates, criteria, plain
-       arithmetic). Names never contain operators, so no parentheses are added. */
-    const names = (book && book.names) || {};
-    Object.keys(names).sort((a, b) => b.length - a.length).forEach(name => {
-      const ref = String(names[name] || "").trim();
-      if(!ref || !name) return;
-      let re;
-      try { re = new RegExp("\\b" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "g"); }
-      catch(e){ return; }
-      expr = expr.replace(re, ref);
-    });
-
-    /* Criteria functions need cell context, so they run before substitution. */
-    expr = expr.replace(/\b(SUMIF|AVERAGEIF|COUNTIF)\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*(?:,\s*([^,()]+?)\s*)?\)/g,
-      (m, fn, rangeText, critText, sumText) => {
-        const range = rangeCells(rangeText, target);
-        if(!range) return "(0)";
-        const test = criterion(critText);
-        const sums = sumText ? rangeCells(sumText, target) : null;
-        let total = 0, count = 0;
-        range.forEach((item, i) => {
-          const raw = rawIn(item.tab, item.ref);
-          const value = raw === "" ? "" : valueIn(item.tab, item.ref, new Set(seen));
-          if(!matchesCriterion(value, test)) return;
-          count++;
-          if(fn === "COUNTIF") return;
-          const src = sums && sums[i] ? sums[i] : item;
-          total += Number(valueIn(src.tab, src.ref, new Set(seen))) || 0;
-        });
-        if(fn === "COUNTIF") return "(" + count + ")";
-        if(fn === "AVERAGEIF") return "(" + (count ? total / count : 0) + ")";
-        return "(" + total + ")";
-      });
-
-    /* Range aggregates collapse to a number before the expression runs. */
-    expr = expr.replace(/\b(SUM|AVERAGE|MIN|MAX|MEDIAN|COUNT|COUNTA|PRODUCT)\(\s*([^()]+?)\s*\)/g,
-      (m, fn, args) => {
-        const parts = args.split(",").map(s => s.trim()).filter(Boolean);
-        const items = [];
-        parts.forEach(part => {
-          const range = part.indexOf(":") !== -1 ? rangeCells(part, target) : null;
-          if(range) items.push.apply(items, range);
-          else {
-            const one = cellRefIn(part, target);
-            if(one) items.push(one);
-          }
-        });
-        if(!items.length){
-          const n = Number(args);
-          return "(" + (isFinite(n) ? n : 0) + ")";
-        }
-        return "(" + aggregate(fn, items, seen) + ")";
-      });
-
-    let bad = false;
-    expr = expr.replace(/((?:'[^']+'|[A-Z0-9_ .-]+)?!)?\$?([A-Z]{1,3})\$?(\d{1,5})/g,
-      (m, sheet, col, row) => {
-        const rp = refParts((sheet || "") + col + row);
-        if(!rp) return m;
-        const v = valueIn(tabFor(rp.sheet, target), refOf(rp.r, rp.c), new Set(seen));
-        if(v === "#ERROR"){ bad = true; return "0"; }
-        return String(v);
-      });
-    if(bad) return "#ERROR";
-
-    if(!/^[-+*/().,\s0-9!<>=&|%]*$/.test(expr.replace(FN_RE, ""))) return "#ERROR";
-
-    try {
-      const body = '"use strict";return (' + expr.replace(/,(\\s*[,)])/g, ",0$1") + ");";
-      const fn = Function.apply(null, FN_NAMES.concat([body]));
-      const v = fn.apply(null, FN_NAMES.map(n => FUNCS[n]));
-      if(typeof v === "number" && isFinite(v)) return Math.round(v * 1e6) / 1e6;
-      if(typeof v === "boolean") return v ? 1 : 0;
-      return "#ERROR";
-    } catch(e){
-      return "#ERROR";
-    }
-  }
+  const Formula = App.Formula;
+  const { refParts, tabFor, cellRefIn, rangeCells, aggregate, criterion, matchesCriterion } = Formula;
+  const valueIn = Formula.valueIn;
 
   function fmtValue(v, f){
     if(typeof v !== "number") return String(v);
@@ -458,6 +215,12 @@
     const td = cells[r][c];
     const text = rawIn(t, ref);
     const st = t.style[ref] || {};
+    /* Most cells in a large grid are empty and unstyled. Skip the DOM writes
+       for them unless the cell is still showing something from before. */
+    if(!text && !st.b && !st.i && !st.u && !st.f && !st.a && !st.bg && !st.bd &&
+        !td.textContent && !td.style.background && !td.style.boxShadow &&
+        !td.style.textDecoration && !td.classList.contains("bold") &&
+        !td.classList.contains("italic") && !td.classList.contains("err")) return;
     td.classList.toggle("bold", !!st.b);
     td.classList.toggle("italic", !!st.i);
     td.style.textDecoration = st.u ? "underline" : "";
@@ -468,9 +231,9 @@
     if(numeric) num = parseFloat(text.replace(/,/g, ""));
     if(text.charAt(0) === "="){
       const v = valueIn(t, ref);
-      err = v === "#ERROR";
+      err = Formula.isError(v);
       if(typeof v === "number" && isFinite(v)) num = v;
-      out = err ? "#ERROR" : fmtValue(v, st.f);
+      out = fmtValue(v, st.f);
     } else if(numeric && st.f){
       out = fmtValue(num, st.f);
     } else {
@@ -513,6 +276,7 @@
       const r = +th.dataset.row;
       th.classList.toggle("sel", r >= R.r1 && r <= R.r2);
     });
+    validationSelect();
   }
 
   function syncBar(){
@@ -617,7 +381,7 @@
       names: book.names || {},
       tabs: book.tabs
     };
-    files.save(fileId, payload, nameEl.value.trim() || "Untitled workbook");
+    const ok = files.save(fileId, payload, nameEl.value.trim() || "Untitled workbook");
     if(App.singleApp) document.title = (nameEl.value.trim() || "Untitled workbook") + " · Quartet Sheets";
     const now = JSON.stringify(payload);
     if(baseSnap != null && now !== baseSnap){
@@ -630,9 +394,10 @@
       baseSnap = now;
     }
     pendingLabel = "";
-    flash(savedEl);
+    flash(savedEl, ok);
   }
   const saveSoon = App.debounce(saveNow, 500);
+  savedEl._retry = saveNow;
 
   /* ------------------------------------------------------------ editing */
 
@@ -665,8 +430,17 @@
 
     function finish(move, cancel){
       if(finished) return;
-      finished = true;
       const value = input.value.trim();
+      if(!cancel){
+        const problem = validationProblem(tab(), r, c, value);
+        if(problem){
+          toast(problem);
+          input.focus();
+          input.select();
+          return;
+        }
+      }
+      finished = true;
       editing = false;
       editingRef = null;
       input.remove();
@@ -855,13 +629,26 @@
 
   fxInput.addEventListener("input", () => {
     if(!fileId || !single()) return;
-    setCell(refOf(sel.fr, sel.fc), fxInput.value.trim());
+    const value = fxInput.value.trim();
+    const problem = validationProblem(tab(), sel.fr, sel.fc, value);
+    fxInput.classList.toggle("invalid", !!problem);
+    fxInput.title = problem || "";
+    if(problem) return;
+    setCell(refOf(sel.fr, sel.fc), value);
     recomputeAll();
     saveSoon();
   });
 
   fxInput.addEventListener("keydown", e => {
-    if(e.key === "Enter"){ e.preventDefault(); if(fileId){ moveFocus(1, 0, false); table.focus(); } }
+    if(e.key === "Enter"){
+      e.preventDefault();
+      if(fileId){
+        const problem = validationProblem(tab(), sel.fr, sel.fc, fxInput.value.trim());
+        if(problem){ toast(problem); return; }
+        moveFocus(1, 0, false);
+        table.focus();
+      }
+    }
     if(e.key === "Escape"){ syncBar(); if(fileId) table.focus(); }
   });
 
@@ -1083,7 +870,7 @@
     if(!text) return "";
     if(text.charAt(0) === "="){
       const v = valueIn(t, ref);
-      return v === "#ERROR" ? "" : v;
+      return Formula.isError(v) ? "" : v;
     }
     const n = parseFloat(text.replace(/,/g, ""));
     return isNaN(n) ? text : n;
@@ -1229,7 +1016,7 @@
         let out = text;
         if(text.charAt(0) === "="){
           const v = valueIn(t, ref);
-          out = v === "#ERROR" ? "#ERROR" : String(v);
+          out = String(v);
         }
         html += '<td style="' + cell + '">' + App.escapeHtml(out) + '</td>';
       }
@@ -1328,7 +1115,7 @@
         let v = raw;
         if(raw.charAt(0) === "="){
           const n = valueIn(t, ref);
-          v = n === "#ERROR" ? "#ERROR" : String(n);
+          v = String(n);
         }
         row.push(/[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
       }
@@ -1400,6 +1187,8 @@
     const xfs = [{ attrs: ' numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"', align: "" }];
     const xfIds = {};
     const numFmts = {};
+    const dxfs = [];
+    const dxfIds = {};
 
     function fontId(st){
       const key = (st.b ? 1 : 0) + "" + (st.i ? 1 : 0) + (st.u ? 1 : 0);
@@ -1420,6 +1209,21 @@
       fills.push('<fill><patternFill patternType="solid"><fgColor rgb="FF' + colour +
         '"/><bgColor indexed="64"/></patternFill></fill>');
       fillIds[colour] = id;
+      return id;
+    }
+
+    /* A conditional rule's colour goes into a differential format, which is
+       what Excel reads for a fill without changing the cell's own style. */
+    function dxf(rule){
+      const fill = String(rule.color || "#ffe08a").replace(/^#/, "").slice(-6).toUpperCase();
+      if(!/^[0-9A-F]{6}$/.test(fill)) return 0;
+      if(dxfIds[fill] != null) return dxfIds[fill];
+      const ink = String(textOn(rule.color || "#ffe08a")).replace(/^#/, "").toUpperCase();
+      const id = dxfs.length;
+      dxfs.push('<dxf><font><color rgb="FF' + ink + '"/></font>' +
+        '<fill><patternFill patternType="solid"><fgColor rgb="FF' + fill +
+        '"/><bgColor indexed="64"/></patternFill></fill></dxf>');
+      dxfIds[fill] = id;
       return id;
     }
 
@@ -1472,10 +1276,11 @@
             ? "><alignment horizontal=\"" + entry.align + "\"/></xf>"
             : "/>")).join("") + "</cellXfs>" +
         '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+        (dxfs.length ? '<dxfs count="' + dxfs.length + '">' + dxfs.join("") + "</dxfs>" : "") +
         "</styleSheet>";
     }
 
-    return { xf: xf, xml: xml };
+    return { xf: xf, dxf: dxf, xml: xml };
   }
 
   function sheetXml(t, reg){
@@ -1496,7 +1301,7 @@
         let value = text;
         if(text.charAt(0) === "="){
           const v = valueIn(t, ref);
-          value = v === "#ERROR" ? "" : String(v);
+          value = Formula.isError(v) ? "" : String(v);
         }
         if(value === ""){
           if(st.bg || st.bd) line += '<c r="' + ref + '"' + attr + "/>";
@@ -1525,11 +1330,80 @@
     const merges = mergesOf(t).map(m =>
       '<mergeCell ref="' + refOf(m.r1, m.c1) + ":" + refOf(m.r2, m.c2) + '"/>').join("");
 
+    const cf = rulesOf(t).map((rule, index) => {
+      const span = refOf(rule.r1, rule.c1) + ":" + refOf(rule.r2, rule.c2);
+      const id = reg.dxf(rule);
+      const priority = index + 1;
+      let body = "";
+      if(rule.type === "gt" && isFinite(rule.a)){
+        body = '<cfRule type="cellIs" dxfId="' + id + '" priority="' + priority +
+          '" operator="greaterThan"><formula>' + Number(rule.a) + "</formula></cfRule>";
+      } else if(rule.type === "lt" && isFinite(rule.a)){
+        body = '<cfRule type="cellIs" dxfId="' + id + '" priority="' + priority +
+          '" operator="lessThan"><formula>' + Number(rule.a) + "</formula></cfRule>";
+      } else if(rule.type === "between" && isFinite(rule.a) && isFinite(rule.b)){
+        body = '<cfRule type="cellIs" dxfId="' + id + '" priority="' + priority +
+          '" operator="between"><formula>' + Number(rule.a) + "</formula><formula>" +
+          Number(rule.b) + "</formula></cfRule>";
+      } else if(rule.type === "contains" && String(rule.a || "").trim()){
+        const needle = String(rule.a);
+        body = '<cfRule type="containsText" dxfId="' + id + '" priority="' + priority +
+          '" operator="containsText" text="' + xmlEsc(needle) + '"><formula>NOT(ISERROR(SEARCH("' +
+          xmlEsc(needle) + '",' + refOf(rule.r1, rule.c1) + ")))</formula></cfRule>";
+      }
+      return body ? '<conditionalFormatting sqref="' + span + '">' + body + "</conditionalFormatting>" : "";
+    }).join("");
+
+    const validations = validationsOf(t).map(v => {
+      const span = refOf(v.r1, v.c1) + ":" + refOf(v.r2, v.c2);
+      if(v.type === "list" && Array.isArray(v.list) && v.list.length){
+        return '<dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="' + span +
+          '"><formula1>"' + xmlEsc(v.list.join(",")) + '"</formula1></dataValidation>';
+      }
+      if(v.type === "number"){
+        const lo = v.min != null && isFinite(v.min) ? Number(v.min) : null;
+        const hi = v.max != null && isFinite(v.max) ? Number(v.max) : null;
+        if(lo == null && hi == null) return "";
+        const operator = lo != null && hi != null ? "between" : (lo != null ? "greaterThanOrEqual" : "lessThanOrEqual");
+        const formulas = lo != null && hi != null
+          ? "<formula1>" + lo + "</formula1><formula2>" + hi + "</formula2>"
+          : "<formula1>" + (lo != null ? lo : hi) + "</formula1>";
+        return '<dataValidation type="decimal" operator="' + operator +
+          '" allowBlank="1" showErrorMessage="1" sqref="' + span + '">' + formulas + "</dataValidation>";
+      }
+      if(v.type === "date"){
+        const serial = text => {
+          if(text){
+            const n = dateNumber(text);
+            if(n != null) return n;
+          }
+          return null;
+        };
+        const lo = serial(v.minText);
+        const hi = serial(v.maxText);
+        if(lo == null && hi == null) return "";
+        const operator = lo != null && hi != null ? "between" : (lo != null ? "greaterThanOrEqual" : "lessThanOrEqual");
+        const formulas = lo != null && hi != null
+          ? "<formula1>" + lo + "</formula1><formula2>" + hi + "</formula2>"
+          : "<formula1>" + (lo != null ? lo : hi) + "</formula1>";
+        return '<dataValidation type="date" operator="' + operator +
+          '" allowBlank="1" showErrorMessage="1" sqref="' + span + '">' + formulas + "</dataValidation>";
+      }
+      if(v.type === "text" && v.max != null && isFinite(v.max)){
+        return '<dataValidation type="textLength" operator="lessThanOrEqual" allowBlank="1"' +
+          ' showErrorMessage="1" sqref="' + span + '"><formula1>' + Number(v.max) + "</formula1></dataValidation>";
+      }
+      return "";
+    }).filter(Boolean);
+
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
       (widths ? "<cols>" + widths + "</cols>" : "") +
       "<sheetData>" + rows + "</sheetData>" +
       (merges ? '<mergeCells count="' + mergesOf(t).length + '">' + merges + "</mergeCells>" : "") +
+      cf +
+      (validations.length ? '<dataValidations count="' + validations.length + '">' +
+        validations.join("") + "</dataValidations>" : "") +
       "</worksheet>";
   }
 
@@ -1576,7 +1450,10 @@
     if(!fileId) return;
     download((nameEl.value.trim() || "workbook") + ".xlsx", xlsxBlob(),
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    toast("Excel workbook exported");
+    const charts = book.tabs.reduce((n, t) => n + chartsOf(t).length, 0);
+    toast("Excel workbook exported" + (charts
+      ? " — " + charts + (charts === 1 ? " chart was" : " charts were") + " not exported."
+      : ""));
   });
 
   function parseSharedStrings(xml){
@@ -1597,6 +1474,79 @@
     while((m = re.exec(xml))){
       const box = boxOf(m[1]);
       if(box) out.push(box);
+    }
+    return out;
+  }
+
+  function parseSqref(text){
+    return String(text || "").split(/\s+/).map(boxOf).filter(Boolean);
+  }
+
+  /* A frozen pane is the sheetView's pane element. Quartet freezes the top row
+     and the first column, so any split on each axis maps to that flag. */
+  function parseFreeze(xml){
+    const m = /<pane\b([^>]*?)\/?>/.exec(xml);
+    if(!m || !/state="frozen(?:Split)?"/i.test(m[1])) return { freeze: false, freezeCol: false };
+    const axis = name => parseFloat((new RegExp(name + "=\"([\\d.]+)\"").exec(m[1]) || [])[1] || "0");
+    return { freeze: axis("ySplit") > 0, freezeCol: axis("xSplit") > 0 };
+  }
+
+  /* Differential formats (dxfs) carry the fill a conditional rule applies. */
+  function parseDxfs(xml){
+    const out = [];
+    const block = /<dxfs\b[^>]*>([\s\S]*?)<\/dxfs>/.exec(xml);
+    if(!block) return out;
+    const re = /<dxf\b[^>]*>([\s\S]*?)<\/dxf>/g;
+    let m;
+    while((m = re.exec(block[1]))){
+      const fill = /<fill\b[^>]*>([\s\S]*?)<\/fill>/.exec(m[1]);
+      const rgb = fill ? /<fgColor\b[^>]*rgb="([0-9A-Fa-f]{6,8})"/.exec(fill[1]) : null;
+      out.push({ fill: rgb ? "#" + rgb[1].slice(-6).toLowerCase() : "" });
+    }
+    return out;
+  }
+
+  /* cellIs greater/less/between and containsText map to the rules Quartet can
+     edit. Anything else (data bars, icons, colour scales, formulas) is left
+     out rather than guessed. */
+  function parseRules(xml, dxfs){
+    const out = [];
+    const blocks = /<conditionalFormatting\b[^>]*sqref="([^"]+)"[^>]*>([\s\S]*?)<\/conditionalFormatting>/g;
+    let block;
+    while((block = blocks.exec(xml))){
+      const boxes = parseSqref(block[1]);
+      const rules = /<cfRule\b([^>]*?)(?:\/>|>([\s\S]*?)<\/cfRule>)/g;
+      let rule;
+      while((rule = rules.exec(block[2]))){
+        const attrs = rule[1] || "";
+        const body = rule[2] || "";
+        const type = (/(?:^|\s)type="([^"]+)"/.exec(attrs) || [])[1] || "";
+        const operator = (/(?:^|\s)operator="([^"]+)"/.exec(attrs) || [])[1] || "";
+        const dxfId = parseInt((/(?:^|\s)dxfId="(\d+)"/.exec(attrs) || [])[1] || "-1", 10);
+        const textAttr = (/(?:^|\s)text="([^"]*)"/.exec(attrs) || [])[1] || "";
+        const formulas = [];
+        const formula = /<formula\b[^>]*>([\s\S]*?)<\/formula>/g;
+        let fm;
+        while((fm = formula.exec(body))) formulas.push(decodeXml(fm[1]));
+        const color = (dxfs[dxfId] && dxfs[dxfId].fill) || "#ffe08a";
+        let spec = null;
+        if(type === "cellIs"){
+          const kind = { greaterThan: "gt", greaterThanOrEqual: "gt", lessThan: "lt",
+            lessThanOrEqual: "lt", between: "between" }[operator];
+          const a = parseFloat(formulas[0]);
+          const b = formulas[1] != null ? parseFloat(formulas[1]) : null;
+          if(kind && isFinite(a)) spec = { type: kind, a: a, b: isFinite(b) ? b : null };
+        } else if(type === "containsText"){
+          const needle = textAttr || (/(?:SEARCH|FIND)\("([^"]*)"/.exec(body) || [])[1] || "";
+          if(needle) spec = { type: "contains", a: needle, b: null };
+        }
+        if(!spec) continue;
+        boxes.forEach(box => out.push({
+          id: "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+          type: spec.type, a: spec.a, b: spec.b, color: color, text: textOn(color),
+          r1: box.r1, c1: box.c1, r2: box.r2, c2: box.c2
+        }));
+      }
     }
     return out;
   }
@@ -1651,7 +1601,7 @@
         f: f
       });
     }
-    return { xfs: xfs };
+    return { xfs: xfs, dxfs: parseDxfs(xml) };
   }
 
   function styleFor(styles, index){
@@ -1732,6 +1682,7 @@
     const shared = parseSharedStrings(entries["xl/sharedStrings.xml"] || "");
     const styles = parseStyles(entries["xl/styles.xml"] || "");
     const tabs = [];
+    const freezes = [];
     const sheetRe = /<sheet\b([^>]*?)\/?>/g;
     let sm;
     while((sm = sheetRe.exec(workbook))){
@@ -1742,10 +1693,12 @@
       const path = !target ? "" : (/^xl\//i.test(target) ? target : "xl/" + target.replace(/^\.?\//, ""));
       const xml = entries[path] || "";
       const parsed = parseSheetXml(xml, shared, styles);
+      freezes.push(parseFreeze(xml));
       tabs.push({
         name: decodeXml(nameMatch[1]) || "Sheet" + (tabs.length + 1),
         cells: parsed.cells,
-        style: parsed.style, charts: [], rules: [],
+        style: parsed.style, charts: [], rules: parseRules(xml, styles.dxfs || []),
+        validations: [],
         merges: parseMerges(xml),
         widths: parseCols(xml),
         heights: {}
@@ -1766,9 +1719,34 @@
 
     const rows = clampDim(Math.max(40, maxR + 1), MIN_ROWS, MAX_ROWS);
     const cols = clampDim(Math.max(12, maxC + 1), MIN_COLS, MAX_COLS);
-    return files.create("sheet", String(fileName || "Imported workbook").replace(/\.[a-z]+$/i, ""), {
-      active: 0, rows: rows, cols: cols, freeze: false, freezeCol: false, tabs: tabs
+    const meta = files.create("sheet", String(fileName || "Imported workbook").replace(/\.[a-z]+$/i, ""), {
+      active: 0, rows: rows, cols: cols,
+      freeze: !!(freezes[0] && freezes[0].freeze),
+      freezeCol: !!(freezes[0] && freezes[0].freezeCol),
+      tabs: tabs
     });
+    meta.importReport = {
+      freeze: !!(freezes[0] && freezes[0].freeze),
+      freezeCol: !!(freezes[0] && freezes[0].freezeCol),
+      rules: tabs.reduce((n, t) => n + t.rules.length, 0),
+      charts: Object.keys(entries).filter(name => /^xl\/charts\/.*\.xml$/i.test(name)).length
+    };
+    return meta;
+  }
+
+  /* The import summary names what was carried and what was left behind; both
+     the picker and the smoke probe go through it. */
+  function importAndOpen(entries, name){
+    const meta = importWorkbook(entries, name);
+    open(meta.id);
+    const report = meta.importReport || {};
+    const parts = [];
+    if(report.freeze) parts.push("frozen header");
+    if(report.freezeCol) parts.push("frozen first column");
+    if(report.rules) parts.push(report.rules + (report.rules === 1 ? " rule" : " rules"));
+    if(report.charts) parts.push(report.charts + (report.charts === 1 ? " chart" : " charts") + " not supported");
+    toast("Imported " + name + (parts.length ? " — " + parts.join(", ") : ""));
+    return meta;
   }
 
   $("#sheets-import-xlsx").addEventListener("click", () => {
@@ -1780,9 +1758,7 @@
         return;
       }
       try {
-        const meta = importWorkbook(res.entries, res.name);
-        open(meta.id);
-        toast("Imported " + res.name);
+        importAndOpen(res.entries, res.name);
       } catch(e){
         toast("That workbook could not be read.");
       }
@@ -1809,7 +1785,7 @@
         let out = text;
         if(text.charAt(0) === "="){
           const v = valueIn(t, ref);
-          out = v === "#ERROR" ? "#ERROR" : String(v);
+          out = String(v);
         }
         html += '<td style="' + cellStyle + '">' + App.escapeHtml(out) + "</td>";
       }
@@ -1885,7 +1861,8 @@
 
     recomputeAll();
     paintSelection();
-    saveSoon();
+    pendingLabel = "Sort";
+    saveNow();
     toast(direction > 0 ? "Sorted A → Z" : "Sorted Z → A");
   }
 
@@ -1904,7 +1881,8 @@
     if(!book) return;
     book.freeze = !book.freeze;
     applyFreeze();
-    saveSoon();
+    pendingLabel = book.freeze ? "Freeze top row" : "Unfreeze top row";
+    saveNow();
     toast(book.freeze ? "Top row frozen" : "Top row unfrozen");
   }
 
@@ -1912,7 +1890,8 @@
     if(!book) return;
     book.freezeCol = !book.freezeCol;
     applyFreeze();
-    saveSoon();
+    pendingLabel = book.freezeCol ? "Freeze first column" : "Unfreeze first column";
+    saveNow();
     toast(book.freezeCol ? "First column frozen" : "First column unfrozen");
   }
 
@@ -1948,12 +1927,14 @@
     if(colResize){
       colResize = null;
       document.body.style.cursor = "";
-      saveSoon();
+      pendingLabel = "Resize column";
+      saveNow();
     }
     if(rowResize){
       rowResize = null;
       document.body.style.cursor = "";
-      saveSoon();
+      pendingLabel = "Resize row";
+      saveNow();
     }
   });
 
@@ -2025,7 +2006,8 @@
     };
     t.rules = rulesOf(t).concat([rule]);
     recomputeAll();
-    saveSoon();
+    pendingLabel = "Add conditional rule";
+    saveNow();
     return rule;
   }
 
@@ -2034,7 +2016,8 @@
     if(!t) return;
     t.rules = [];
     recomputeAll();
-    saveSoon();
+    pendingLabel = "Clear conditional rules";
+    saveNow();
   }
 
   $("#sheet-cond").addEventListener("click", () => {
@@ -2123,6 +2106,251 @@
       toast("Rule applied to " + label);
     });
   });
+
+  /* -------------------------------------------------------- validation */
+
+  function validationsOf(t){ return t && Array.isArray(t.validations) ? t.validations : []; }
+
+  function validationAt(t, r, c){
+    const list = validationsOf(t);
+    for(let i = 0; i < list.length; i++){
+      const v = list[i];
+      if(r >= v.r1 && r <= v.r2 && c >= v.c1 && c <= v.c2) return v;
+    }
+    return null;
+  }
+
+  function numberText(value){
+    const n = parseFloat(String(value == null ? "" : value).replace(/,/g, ""));
+    return isNaN(n) ? null : n;
+  }
+
+  /* Validation compares dates as time, while the XLSX writer needs serial
+     days; the rule keeps both the typed text and the number it means. */
+  function dateValue(value){
+    if(value == null || String(value).trim() === "") return null;
+    const at = Date.parse(String(value).trim());
+    return isNaN(at) ? null : at;
+  }
+
+  function withinRange(n, v){
+    if(v.min != null && isFinite(v.min) && n < v.min) return false;
+    if(v.max != null && isFinite(v.max) && n > v.max) return false;
+    return true;
+  }
+
+  function validationProblem(t, r, c, value){
+    const v = validationAt(t, r, c);
+    if(!v) return "";
+    const text = String(value == null ? "" : value);
+    if(text.trim() === "") return "";
+    if(v.type === "list"){
+      const allowed = Array.isArray(v.list) ? v.list : [];
+      return allowed.some(item => String(item).toLowerCase() === text.trim().toLowerCase())
+        ? "" : (v.message || "Choose a value from the dropdown list.");
+    }
+    if(v.type === "number"){
+      const n = numberText(text);
+      if(n == null) return v.message || "Enter a number.";
+      return withinRange(n, v) ? "" : (v.message || "That number is outside the allowed range.");
+    }
+    if(v.type === "date"){
+      const at = dateValue(text);
+      if(at == null) return v.message || "Enter a date such as 2026-12-31.";
+      return withinRange(at, v) ? "" : (v.message || "That date is outside the allowed range.");
+    }
+    if(v.type === "text"){
+      return isFinite(v.max) && text.length > v.max
+        ? (v.message || "Use " + v.max + " characters or fewer.") : "";
+    }
+    return "";
+  }
+
+  function validationSelect(){
+    const old = document.querySelector("#sheet .validation-select");
+    if(old) old.remove();
+    if(!fileId || editing || !single()) return;
+    const rule = validationAt(tab(), sel.fr, sel.fc);
+    if(!rule || rule.type !== "list") return;
+    const td = cells[sel.fr] && cells[sel.fr][sel.fc];
+    if(!td) return;
+    const select = document.createElement("select");
+    select.className = "validation-select";
+    select.setAttribute("aria-label", "Allowed values");
+    const blank = document.createElement("option");
+    blank.value = "";
+    blank.textContent = "";
+    select.appendChild(blank);
+    (rule.list || []).forEach(item => {
+      const option = document.createElement("option");
+      option.value = String(item);
+      option.textContent = String(item);
+      select.appendChild(option);
+    });
+    select.value = raw(refOf(sel.fr, sel.fc));
+    select.addEventListener("mousedown", e => e.stopPropagation());
+    select.addEventListener("change", () => {
+      setCell(refOf(sel.fr, sel.fc), select.value);
+      pendingLabel = "Choose from list";
+      recomputeAll();
+      paintSelection();
+      syncBar();
+      saveNow();
+    });
+    td.appendChild(select);
+  }
+
+  function openValidation(){
+    if(!fileId) return;
+    const t = tab();
+    if(!t) return;
+    const R = rect();
+    const label = selLabel();
+
+    const wrap = document.createElement("div");
+    wrap.className = "modal-fields";
+
+    const typeField = document.createElement("div");
+    typeField.className = "field";
+    const typeLabel = document.createElement("label");
+    typeLabel.textContent = "Allow";
+    const typeSel = document.createElement("select");
+    [["list", "A value from a list"], ["number", "A number in a range"],
+      ["date", "A date in a range"], ["text", "Text up to a length"]].forEach(pair => {
+      const o = document.createElement("option");
+      o.value = pair[0];
+      o.textContent = pair[1];
+      typeSel.appendChild(o);
+    });
+    typeField.append(typeLabel, typeSel);
+
+    const listField = document.createElement("div");
+    listField.className = "field";
+    const listLabel = document.createElement("label");
+    listLabel.textContent = "Values, separated by commas";
+    const listInput = document.createElement("input");
+    listInput.placeholder = "Draft, Review, Final";
+    listField.append(listLabel, listInput);
+
+    const minField = document.createElement("div");
+    minField.className = "field";
+    minField.hidden = true;
+    const minLabel = document.createElement("label");
+    minLabel.textContent = "Minimum";
+    const minInput = document.createElement("input");
+    minInput.placeholder = "0";
+    minField.append(minLabel, minInput);
+
+    const maxField = document.createElement("div");
+    maxField.className = "field";
+    maxField.hidden = true;
+    const maxLabel = document.createElement("label");
+    maxLabel.textContent = "Maximum";
+    const maxInput = document.createElement("input");
+    maxInput.placeholder = "100";
+    maxField.append(maxLabel, maxInput);
+
+    const messageField = document.createElement("div");
+    messageField.className = "field";
+    const messageLabel = document.createElement("label");
+    messageLabel.textContent = "Message when the value is rejected";
+    const messageInput = document.createElement("input");
+    messageInput.placeholder = "Use one of the listed values.";
+    messageField.append(messageLabel, messageInput);
+
+    const hint = document.createElement("p");
+    hint.className = "bs-empty";
+    hint.textContent = "Applies to " + label + ". A list shows a dropdown when one cell is selected.";
+
+    wrap.append(typeField, listField, minField, maxField, messageField, hint);
+
+    function syncFields(){
+      const kind = typeSel.value;
+      listField.hidden = kind !== "list";
+      minField.hidden = kind === "list" || kind === "text";
+      maxField.hidden = kind === "list";
+      minLabel.textContent = kind === "date" ? "Earliest date" : "Minimum";
+      maxLabel.textContent = kind === "date" ? "Latest date" : (kind === "text" ? "Maximum length" : "Maximum");
+      minInput.placeholder = kind === "date" ? "2026-01-01" : "0";
+      maxInput.placeholder = kind === "date" ? "2026-12-31" : (kind === "text" ? "40" : "100");
+    }
+    typeSel.addEventListener("change", syncFields);
+    syncFields();
+
+    ui.modal({
+      title: "Data validation",
+      body: wrap,
+      actions: [
+        { label: "Cancel" },
+        { label: "Clear rules", value: "clear" },
+        { label: "Apply", primary: true, getValue: () => ({
+            type: typeSel.value,
+            list: listInput.value,
+            min: minInput.value,
+            max: maxInput.value,
+            message: messageInput.value.trim()
+          }) }
+      ]
+    }).then(result => {
+      if(result === "clear"){
+        t.validations = validationsOf(t).filter(v =>
+          v.r2 < R.r1 || v.r1 > R.r2 || v.c2 < R.c1 || v.c1 > R.c2);
+        pendingLabel = "Clear validation";
+        recomputeAll();
+        paintSelection();
+        saveNow();
+        toast("Validation cleared for " + label);
+        return;
+      }
+      if(!result) return;
+
+      const rule = { r1: R.r1, c1: R.c1, r2: R.r2, c2: R.c2, message: result.message || "" };
+      if(result.type === "list"){
+        const list = String(result.list || "").split(",").map(s => s.trim()).filter(Boolean);
+        if(!list.length) return toast("Type at least one allowed value.");
+        rule.type = "list";
+        rule.list = list;
+      } else if(result.type === "number"){
+        const lo = result.min === "" ? null : numberText(result.min);
+        const hi = result.max === "" ? null : numberText(result.max);
+        if((result.min !== "" && lo == null) || (result.max !== "" && hi == null)){
+          return toast("The limits must be numbers.");
+        }
+        if(lo != null && hi != null && lo > hi) return toast("The minimum is above the maximum.");
+        rule.type = "number";
+        rule.min = lo;
+        rule.max = hi;
+      } else if(result.type === "date"){
+        const lo = result.min === "" ? null : dateValue(result.min);
+        const hi = result.max === "" ? null : dateValue(result.max);
+        if((result.min !== "" && lo == null) || (result.max !== "" && hi == null)){
+          return toast("Use dates such as 2026-12-31.");
+        }
+        if(lo != null && hi != null && lo > hi) return toast("The earliest date is after the latest.");
+        rule.type = "date";
+        rule.min = lo;
+        rule.max = hi;
+        rule.minText = result.min;
+        rule.maxText = result.max;
+      } else {
+        const limit = result.max === "" ? null : numberText(result.max);
+        if(limit == null || limit < 0) return toast("Type the maximum length.");
+        rule.type = "text";
+        rule.max = limit;
+      }
+
+      t.validations = validationsOf(t).filter(v =>
+        v.r2 < R.r1 || v.r1 > R.r2 || v.c2 < R.c1 || v.c1 > R.c2).concat([rule]);
+      pendingLabel = "Add validation";
+      recomputeAll();
+      paintSelection();
+      syncBar();
+      saveNow();
+      toast("Validation applied to " + label);
+    });
+  }
+
+  $("#sheet-validation").addEventListener("click", openValidation);
 
   /* --------------------------------------------------- rows and columns */
 
@@ -2342,7 +2570,7 @@
     add.addEventListener("click", () => {
       const name = input.value.trim().toUpperCase().replace(/\s+/g, "_");
       if(!/^[A-Z_][A-Z0-9_]{0,14}$/.test(name)) return toast("Use letters, numbers and underscores, starting with a letter.");
-      if(FN_NAMES.indexOf(name) !== -1) return toast("That is a function name — pick another.");
+      if(Formula.FN_NAMES.indexOf(name) !== -1) return toast("That is a function name — pick another.");
       if(/^[A-Z]{1,3}\d+$/.test(name)) return toast("That looks like a cell reference — pick another.");
       book.names[name] = quoteSheet(t.name) + "!" + selLabel();
       input.value = "";
@@ -2398,6 +2626,7 @@
       style: t.style || {},
       charts: Array.isArray(t.charts) ? t.charts : [],
       rules: Array.isArray(t.rules) ? t.rules : [],
+      validations: Array.isArray(t.validations) ? t.validations : [],
       merges: Array.isArray(t.merges) ? t.merges : [],
       widths: t.widths && typeof t.widths === "object" ? t.widths : {},
       heights: t.heights && typeof t.heights === "object" ? t.heights : {}
@@ -2408,6 +2637,7 @@
     COLS = clampDim(data.cols || 12, MIN_COLS, MAX_COLS);
     book.freezeCol = !!data.freezeCol;
     book.names = data.names && typeof data.names === "object" ? data.names : {};
+    Formula.setWorkbook(book);
 
     nameEl.value = data.name || "Untitled workbook";
     if(App.singleApp) document.title = (data.name || "Untitled workbook") + " · Quartet Sheets";
@@ -2442,6 +2672,7 @@
     saveNow();
     fileId = null;
     book = null;
+    Formula.setWorkbook(null);
     store.del("open.sheet");
     setMode(false);
   });
@@ -2458,6 +2689,7 @@
     grow,
     dims(){ return { rows: ROWS, cols: COLS }; },
     xlsxBuild(){ return xlsxBlob(); },
+    importEntries(entries, name){ return importAndOpen(entries, name); },
     commit(){ saveNow(); },
     refresh(){ if(!fileId) setMode(false); },
     listCharts(b){

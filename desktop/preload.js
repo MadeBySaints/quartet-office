@@ -14,6 +14,9 @@ contextBridge.exposeInMainWorld("desktop", {
   openApp(appName, fileId){
     ipcRenderer.send("quartet:open-app", { app: String(appName || ""), fileId: fileId || null });
   },
+  /* A document link never navigates the app window. Only http(s) targets reach
+     the system browser; the shell validates the scheme again. */
+  openExternal(url){ return ipcRenderer.invoke("quartet:open-external", String(url || "")); },
   onOpenFile(callback){
     ipcRenderer.on("quartet:open-file", (event, fileId) => callback(fileId));
   },
@@ -26,7 +29,9 @@ contextBridge.exposeInMainWorld("desktop", {
     save(id, project){ return ipcRenderer.invoke("quartet:photo-save", { id: String(id || ""), project }); },
     list(){ return ipcRenderer.invoke("quartet:photo-list"); },
     read(id){ return ipcRenderer.invoke("quartet:photo-read", String(id || "")); },
-    remove(id){ return ipcRenderer.invoke("quartet:photo-remove", String(id || "")); }
+    remove(id){ return ipcRenderer.invoke("quartet:photo-remove", String(id || "")); },
+    prune(ids){ return ipcRenderer.invoke("quartet:photo-prune", Array.isArray(ids) ? ids.map(String) : []); },
+    pin(id, pinned){ return ipcRenderer.invoke("quartet:photo-pin", String(id || ""), pinned === true); }
   },
   /* BYOC connectors. The renderer never sees the credential: main holds it and
      performs the request, so no token can reach a document or a console log. */
@@ -57,9 +62,15 @@ contextBridge.exposeInMainWorld("desktop", {
     verify(){ return ipcRenderer.invoke("quartet:mail-verify"); },
     send(payload){ return ipcRenderer.invoke("quartet:mail-send", payload || {}); }
   },
+  /* The audience window opens a second, read-only presenter window. */
+  presenter: {
+    open(){ return ipcRenderer.invoke("quartet:presenter-open"); },
+    close(){ return ipcRenderer.invoke("quartet:presenter-close"); }
+  },
   /* Real PDF export: the renderer builds the print page, the shell prints it. */
   pdf: {
-    save(payload){ return ipcRenderer.invoke("quartet:pdf-save", payload || {}); }
+    save(payload){ return ipcRenderer.invoke("quartet:pdf-save", payload || {}); },
+    importPages(){ return ipcRenderer.invoke("quartet:pdf-import"); }
   },
   /* Excel import: the shell expands the .xlsx container and returns its XML. */
   xlsx: {
@@ -68,6 +79,10 @@ contextBridge.exposeInMainWorld("desktop", {
   /* PowerPoint import: same container trick, plus media as data URLs. */
   pptx: {
     pick(){ return ipcRenderer.invoke("quartet:pptx-pick"); }
+  },
+  /* Word import: body XML, relationships and media expanded by the shell. */
+  docx: {
+    pick(){ return ipcRenderer.invoke("quartet:docx-pick"); }
   },
   /* Per-file snapshots on disk, newest ten. */
   versions: {

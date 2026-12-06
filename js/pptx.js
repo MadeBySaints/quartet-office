@@ -3,8 +3,10 @@
    presentation PowerPoint opens: one master, one blank layout, a theme, the
    slides, their text boxes and any images. Slide geometry is stored in
    percentages by the editor and converted to EMU here (16:9, 13.333 x 7.5 in). */
-(function(){
+(function(root){
   "use strict";
+
+  const App = root.App || (root.App = {});
 
   const EMU_W = 12192000;
   const EMU_H = 6858000;
@@ -73,6 +75,101 @@
   function background(fill){
     return '<p:bg><p:bgPr><a:solidFill><a:srgbClr val="' + hex(fill) + '"/></a:solidFill>' +
       '<a:effectLst/></p:bgPr></p:bg>';
+  }
+
+  function readableOn(fill){
+    const value = hex(fill);
+    const rgb = [0, 2, 4].map(at => parseInt(value.slice(at, at + 2), 16) || 0);
+    const lum = (rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722) / 255;
+    return lum > .58 ? "241F35" : "FFFFFF";
+  }
+
+  /* A real DrawingML table, not a grid of text boxes, so PowerPoint can edit
+     rows, columns and cells after the deck is exported. */
+  function tableFrame(id, table, accent, ink){
+    const rows = Math.max(1, table.rows || 1);
+    const cols = Math.max(1, table.cols || 1);
+    const cx = emu(table.w, EMU_W), cy = emu(table.h, EMU_H);
+    const colW = Math.max(1, Math.round(cx / cols));
+    const rowH = Math.max(1, Math.round(cy / rows));
+    const headFill = hex(accent);
+    const headInk = readableOn(accent);
+    const bodyInk = hex(ink);
+    const cells = [];
+    for(let r = 0; r < rows; r++){
+      const row = [];
+      for(let c = 0; c < cols; c++){
+        const header = !!table.header && r === 0;
+        const text = String((table.cells[r] && table.cells[r][c]) || "");
+        const runs = text.split(/\r?\n/).map((line, at) =>
+          '<a:p><a:pPr' + (at ? ' indent="0"' : '') + '/><a:r><a:rPr lang="en-US" sz="1200"' +
+          (header ? ' b="1"' : '') + ' dirty="0"><a:solidFill><a:srgbClr val="' +
+          (header ? headInk : bodyInk) + '"/></a:solidFill></a:rPr><a:t>' + esc(line) +
+          '</a:t></a:r></a:p>').join("");
+        row.push('<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>' + (runs || '<a:p><a:endParaRPr lang="en-US"/></a:p>') +
+          '</a:txBody><a:tcPr marL="45720" marR="45720" marT="22860" marB="22860" anchor="ctr">' +
+          '<a:lnL w="6350"><a:solidFill><a:srgbClr val="' + bodyInk + '"/></a:solidFill></a:lnL>' +
+          '<a:lnR w="6350"><a:solidFill><a:srgbClr val="' + bodyInk + '"/></a:solidFill></a:lnR>' +
+          '<a:lnT w="6350"><a:solidFill><a:srgbClr val="' + bodyInk + '"/></a:solidFill></a:lnT>' +
+          '<a:lnB w="6350"><a:solidFill><a:srgbClr val="' + bodyInk + '"/></a:solidFill></a:lnB>' +
+          '<a:solidFill><a:srgbClr val="' + (header ? headFill : "FFFFFF") + '"/></a:solidFill>' +
+          '</a:tcPr></a:tc>');
+      }
+      cells.push('<a:tr h="' + rowH + '">' + row.join("") + '</a:tr>');
+    }
+    return '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="' + id + '" name="Table"/>' +
+      '<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/>' +
+      '</p:nvGraphicFramePr><p:xfrm><a:off x="' + emu(table.x, EMU_W) + '" y="' + emu(table.y, EMU_H) +
+      '"/><a:ext cx="' + cx + '" cy="' + cy + '"/></p:xfrm><a:graphic>' +
+      '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">' +
+      '<a:tbl><a:tblPr firstRow="1" bandRow="1"/><a:tblGrid>' +
+      Array(cols).fill('<a:gridCol w="' + colW + '"/>').join("") + '</a:tblGrid>' +
+      cells.join("") + '</a:tbl></a:graphicData></a:graphic></p:graphicFrame>';
+  }
+
+  /* Transition and element-build timing. The editor supports a deck-wide fade
+     or push and four entrance effects; anything else is simply left out. */
+  function transitionXml(kind){
+    if(kind === "fade") return '<p:transition spd="med"><p:fade/></p:transition>';
+    if(kind === "slide") return '<p:transition spd="med"><p:push dir="l"/></p:transition>';
+    return "";
+  }
+
+  const BUILD_FX = {
+    fade: { preset: 10, filter: "fade" },
+    rise: { preset: 22, filter: "wipe(up)" },
+    zoom: { preset: 53, filter: "zoom(in)" }
+  };
+
+  function timingXml(builds){
+    if(!builds.length) return "";
+    let id = 2;
+    const clickGroups = builds.map(step => {
+      const effect = BUILD_FX[step.fx] || BUILD_FX.fade;
+      const outer = ++id, inner = ++id, effectId = ++id, set = ++id, anim = ++id;
+      return '<p:par><p:cTn id="' + outer + '" fill="hold"><p:stCondLst><p:cond delay="indefinite"/>' +
+        '</p:stCondLst><p:childTnLst><p:par><p:cTn id="' + inner + '" fill="hold">' +
+        '<p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>' +
+        '<p:par><p:cTn id="' + effectId + '" presetID="' + effect.preset + '" presetClass="entr" ' +
+        'presetSubtype="0" fill="hold" grpId="0" nodeType="clickEffect">' +
+        '<p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>' +
+        '<p:set><p:cBhvr><p:cTn id="' + set + '" dur="1" fill="hold">' +
+        '<p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>' +
+        '<p:tgtEl><p:spTgt spid="' + step.shape + '"/></p:tgtEl>' +
+        '<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr>' +
+        '<p:to><p:strVal val="visible"/></p:to></p:set>' +
+        '<p:animEffect transition="in" filter="' + effect.filter + '">' +
+        '<p:cBhvr><p:cTn id="' + anim + '" dur="500"/>' +
+        '<p:tgtEl><p:spTgt spid="' + step.shape + '"/></p:tgtEl></p:cBhvr></p:animEffect>' +
+        '</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>' +
+        '</p:childTnLst></p:cTn></p:par>';
+    }).join("");
+    return '<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot">' +
+      '<p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq">' +
+      '<p:childTnLst>' + clickGroups + '</p:childTnLst></p:cTn>' +
+      '<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>' +
+      '<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst>' +
+      '</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>';
   }
 
   function bodyLines(text){
@@ -192,7 +289,7 @@
 
   function slideXml(s, n, total, opts, pics){
     const theme = opts.theme || {};
-    const master = opts.master || {};
+    const master = (opts.masters && opts.masters[n - 1]) || opts.master || {};
     const ink = hex(master.ink || theme.ink || "#241F35");
     const accent = hex(opts.accent || "#C43E1C");
     const face = master.font === "serif" ? "Georgia" : master.font === "mono" ? "Consolas" : "";
@@ -202,6 +299,7 @@
     const titleSize = Math.round((layout === "section" ? 4000 : layout === "title" ? 3600 : 3000) * titleFactor);
     const bodySize = Math.round(1800 * bodyFactor);
     const shapes = [accentBar(accent)];
+    const buildShapes = {};
     let id = 3;
 
     if(layout !== "blank"){
@@ -212,6 +310,7 @@
       const hasChart = !!pics.chart;
       const bodyW = hasChart ? 50 : 90;
 
+      buildShapes.title = id;
       shapes.push(textBox(id++, "Title", 5, titleY, 90, titleH,
         paragraph(String(s.title || "").replace(/\u00a0/g, " "), {
           size: titleSize, bold: true, color: ink, face: face,
@@ -220,12 +319,18 @@
 
       const lines = bodyLines(s.body);
       if(lines.length && (lines[0] !== "" || lines.length > 1)){
+        buildShapes.body = id;
         shapes.push(textBox(id++, "Body", 5, bodyY, bodyW, bodyH,
           paragraphRuns(lines, { size: bodySize, color: ink, face: face, bullet: true })));
       }
     }
 
+    (s.tables || []).forEach(table => {
+      shapes.push(tableFrame(id++, table, accent, ink));
+    });
+
     pics.free.concat(pics.chart ? [pics.chart] : []).forEach(pic => {
+      if(pic.buildKey) buildShapes[pic.buildKey] = id;
       shapes.push(picture(id++, pic));
     });
 
@@ -234,10 +339,15 @@
         paragraph(n + " / " + total, { size: 1000, color: ink, align: "r" })));
     }
 
+    const order = ["title", "body", "img"].concat((s.images || []).map(im => im.id));
+    const builds = order.filter(key => s.builds && s.builds[key] && buildShapes[key])
+      .map(key => ({ shape: buildShapes[key], fx: s.builds[key] }));
+
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<p:sld ' + NS + '><p:cSld>' + background(master.bg || theme.bg || "#FFFFFF") +
       '<p:spTree>' + groupProps() + shapes.join("") + '</p:spTree></p:cSld>' +
-      '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>';
+      '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>' +
+      transitionXml(opts.transition) + timingXml(builds) + '</p:sld>';
   }
 
   async function build(deck, options){
@@ -249,8 +359,8 @@
     for(let i = 0; i < slides.length; i++){
       const s = slides[i];
       const free = [];
-      const sources = (s.images || []).map(im => ({ src: im.src, x: im.x, y: im.y, w: im.w, h: im.h }));
-      const chart = s.img ? { src: s.img, x: 54, y: 28, w: 42, h: 46, chart: true } : null;
+      const sources = (s.images || []).map(im => ({ src: im.src, x: im.x, y: im.y, w: im.w, h: im.h, buildKey: im.id }));
+      const chart = s.img ? { src: s.img, x: 54, y: 28, w: 42, h: 46, chart: true, buildKey: "img" } : null;
       if(chart) sources.push(chart);
 
       for(const source of sources){
@@ -261,7 +371,8 @@
         const pic = {
           rid: "rId" + (media.length + 1),
           x: source.x, y: source.y, w: source.w, h: source.h,
-          name: source.chart ? "Chart" : "Picture"
+          name: source.chart ? "Chart" : "Picture",
+          buildKey: source.buildKey
         };
         if(source.chart) chart.resolved = pic;
         else free.push(pic);
@@ -438,7 +549,76 @@
       .replace(/&apos;/g, "'").replace(/&amp;/g, "&");
   }
 
-  function shapeText(sp){
+  function childElements(node){
+    return node ? Array.prototype.slice.call(node.childNodes).filter(child => child.nodeType === 1) : [];
+  }
+
+  function colourOf(node, theme){
+    if(!node) return "";
+    const srgb = tags(node, "a:srgbClr")[0];
+    if(srgb && attr(srgb, "val")) return "#" + attr(srgb, "val");
+    const scheme = tags(node, "a:schemeClr")[0];
+    if(scheme){
+      const value = attr(scheme, "val");
+      const mapped = (theme.clrMap && theme.clrMap[value]) || value;
+      if(theme.colors[mapped]) return "#" + theme.colors[mapped];
+      if(theme.colors[value]) return "#" + theme.colors[value];
+    }
+    const sys = tags(node, "a:sysClr")[0];
+    if(sys && attr(sys, "lastClr")) return "#" + attr(sys, "lastClr");
+    return "";
+  }
+
+  function fontKind(face){
+    const value = String(face || "");
+    if(/georgia|times|cambria|garamond|book antiqua|serif/i.test(value)) return "serif";
+    if(/consolas|courier|mono/i.test(value)) return "mono";
+    return value ? "sans" : "";
+  }
+
+  /* Colours and fonts live in the theme, and the master maps bg1/tx1 onto
+     lt1/dk1. Both are needed before a slide fill or a run colour means much. */
+  function readTheme(parts){
+    const out = { colors: {}, clrMap: {}, major: "", minor: "", masterBg: "", masterInk: "", font: "" };
+    const masterPath = Object.keys(parts).filter(name => /^ppt\/slideMasters\/slideMaster\d+\.xml$/i.test(name))[0];
+    const masterDoc = parseXml(masterPath ? parts[masterPath] : "");
+    const masterRels = masterPath ? relMap(parts[relsPath(masterPath)]) : {};
+    let themePath = Object.keys(masterRels).map(id => masterRels[id])
+      .filter(target => /theme\//i.test(target)).map(target => resolvePath(masterPath, target))[0];
+    if(!themePath) themePath = Object.keys(parts).filter(name => /^ppt\/theme\/.*\.xml$/i.test(name))[0];
+    const themeDoc = parseXml(themePath ? parts[themePath] : "");
+
+    const scheme = tags(themeDoc, "a:clrScheme")[0];
+    childElements(scheme).forEach(slot => {
+      const srgb = tags(slot, "a:srgbClr")[0];
+      const sys = tags(slot, "a:sysClr")[0];
+      const value = srgb ? attr(srgb, "val") : sys ? attr(sys, "lastClr") : "";
+      if(/^[0-9a-f]{6}$/i.test(value)) out.colors[slot.localName] = value.toUpperCase();
+    });
+
+    const mapNode = tags(masterDoc, "p:clrMap")[0];
+    ["bg1", "tx1", "bg2", "tx2", "accent1", "accent2", "accent3", "accent4",
+      "accent5", "accent6", "hlink", "folHlink"].forEach(key => {
+      const value = attr(mapNode, key);
+      if(value) out.clrMap[key] = value;
+    });
+
+    const fonts = tags(themeDoc, "a:fontScheme")[0];
+    const major = tags(fonts, "a:majorFont")[0], minor = tags(fonts, "a:minorFont")[0];
+    out.major = attr(tags(major, "a:latin")[0], "typeface");
+    out.minor = attr(tags(minor, "a:latin")[0], "typeface");
+    out.font = fontKind(out.minor || out.major);
+
+    const masterBg = tags(masterDoc, "p:bg")[0];
+    out.masterBg = colourOf(masterBg, out) || (out.colors.lt1 ? "#" + out.colors.lt1 : "");
+    const masterTx = tags(masterDoc, "p:txStyles")[0];
+    out.masterInk = colourOf(masterTx, out) ||
+      (out.colors[out.clrMap.tx1] ? "#" + out.colors[out.clrMap.tx1] : "") ||
+      (out.colors.dk1 ? "#" + out.colors.dk1 : "");
+    return out;
+  }
+
+  function shapeText(sp, theme){
     const lines = [];
     let maxSize = 0;
     let centered = false;
@@ -462,11 +642,68 @@
         if(attr(rPr, "i") === "1") piece = "<i>" + piece + "</i>";
         const u = attr(rPr, "u");
         if(u && u !== "none") piece = "<u>" + piece + "</u>";
+        const runColour = colourOf(tags(rPr, "a:solidFill")[0], theme);
+        if(runColour) piece = '<span style="color:' + runColour + '">' + piece + "</span>";
         html += piece;
       });
       if(!empty) lines.push((bullet ? "\u2022 " : "") + html);
     });
     return { html: lines.join("<br>"), text: lines.map(plain).join("\n"), maxSize, centered };
+  }
+
+  function rawXfrm(node){
+    /* A group contains child shapes with their own p:spPr; search only direct
+       children so the group's own xfrm is the one that is read. */
+    const spPr = (childElements(node).filter(child => child.localName === "spPr")[0]) ||
+      (childElements(node).filter(child => child.localName === "grpSpPr")[0]);
+    const xfrm = spPr ? (childElements(spPr).filter(child => child.localName === "xfrm")[0]) : null;
+    if(!xfrm) return null;
+    const off = tags(xfrm, "a:off")[0], ext = tags(xfrm, "a:ext")[0];
+    const chOff = tags(xfrm, "a:chOff")[0], chExt = tags(xfrm, "a:chExt")[0];
+    return {
+      x: Number(attr(off, "x")) || 0,
+      y: Number(attr(off, "y")) || 0,
+      w: Number(attr(ext, "cx")) || 0,
+      h: Number(attr(ext, "cy")) || 0,
+      cx: Number(attr(chOff, "x")) || 0,
+      cy: Number(attr(chOff, "y")) || 0,
+      cw: Number(attr(chExt, "cx")) || 0,
+      ch: Number(attr(chExt, "cy")) || 0
+    };
+  }
+
+  function mapXfrm(xf, group){
+    if(!xf || !group) return xf;
+    const sx = group.cw ? group.w / group.cw : 1;
+    const sy = group.ch ? group.h / group.ch : 1;
+    return {
+      x: group.x + (xf.x - group.cx) * sx,
+      y: group.y + (xf.y - group.cy) * sy,
+      w: xf.w * sx,
+      h: xf.h * sy
+    };
+  }
+
+  /* Walk the shape tree so a child of a group is placed in its group's
+     coordinate space, then transformed into slide coordinates. */
+  function leaves(doc){
+    const out = [];
+    const tree = tags(doc, "p:spTree")[0];
+    function walk(container, group){
+      childElements(container).forEach(node => {
+        if(node.localName === "sp" || node.localName === "pic"){
+          out.push({ node: node, xf: mapXfrm(rawXfrm(node), group) });
+        } else if(node.localName === "grpSp"){
+          const raw = rawXfrm(node);
+          if(!raw) return;
+          const outer = mapXfrm(raw, group);
+          walk(node, { x: outer.x, y: outer.y, w: outer.w, h: outer.h,
+            cx: raw.cx, cy: raw.cy, cw: raw.cw, ch: raw.ch });
+        }
+      });
+    }
+    walk(tree, null);
+    return out;
   }
 
   function read(parts, media){
@@ -488,44 +725,64 @@
         .sort((a, b) => (parseInt(a.replace(/\D+/g, ""), 10) || 0) - (parseInt(b.replace(/\D+/g, ""), 10) || 0));
     }
 
+    const theme = readTheme(parts);
     const slides = [];
     const colourCounts = {};
+    const layouts = {};
     let numbers = false;
     let background = "";
+
+    function layoutName(doc){
+      const layout = tags(doc, "p:sldLayout")[0];
+      const name = attr(tags(doc, "p:cSld")[0], "name");
+      const type = attr(layout, "type");
+      if(type === "blank" || /blank/i.test(name)) return "blank";
+      if(type === "title" || /title slide|title layout/i.test(name)) return "title";
+      if(type === "secHead" || /section/i.test(name)) return "section";
+      return "content";
+    }
 
     paths.forEach((path, index) => {
       const doc = parseXml(parts[path]);
       if(!doc) return;
       const rels = relMap(parts[relsPath(path)]);
-      const bgNode = tags(doc, "p:bg")[0];
-      const bgClr = tags(bgNode, "a:srgbClr")[0];
-      if(!background && attr(bgClr, "val")) background = "#" + attr(bgClr, "val");
+      const layoutTarget = Object.keys(rels).map(id => rels[id]).filter(target => /slideLayouts\//i.test(target))[0];
+      const layoutPath = layoutTarget ? resolvePath(path, layoutTarget) : "";
+      const layoutDoc = parseXml(layoutPath ? parts[layoutPath] : "");
+      const name = layoutName(layoutDoc) || "content";
+      const slideBg = colourOf(tags(doc, "p:bg")[0], theme) ||
+        colourOf(tags(layoutDoc, "p:bg")[0], theme) || theme.masterBg;
+      if(!background && slideBg) background = slideBg;
       if(tags(doc, "p:ph").some(ph => attr(ph, "type") === "sldNum")) numbers = true;
 
-      const shapes = tags(doc, "p:sp").map(sp => {
+      const leavesHere = leaves(doc);
+      const shapes = leavesHere.filter(leaf => leaf.node.localName === "sp").map(leaf => {
+        const sp = leaf.node;
         const body = tags(sp, "p:txBody")[0];
         if(!body) return null;
-        const info = shapeText(sp);
+        const info = shapeText(sp, theme);
         if(!info.text.trim()) return null;
-        const name = attr(tags(sp, "p:cNvPr")[0], "name");
+        const shapeName = attr(tags(sp, "p:cNvPr")[0], "name");
         /* Quartet writes its slide number as a plain text box, so recognise it
            and keep it out of the body on a round trip. */
-        if(/slide number/i.test(name) && /^\d+\s*\/\s*\d+$/.test(info.text.trim())){
+        if(/slide number/i.test(shapeName) && /^\d+\s*\/\s*\d+$/.test(info.text.trim())){
           numbers = true;
           return null;
         }
-        tags(sp, "a:solidFill").forEach(fill => {
-          const clr = tags(fill, "a:srgbClr")[0];
-          const val = attr(clr, "val");
-          if(!/^[0-9a-f]{6}$/i.test(val)) return;
+        const fill = colourOf(tags(sp, "a:solidFill")[0], theme);
+        if(fill && /^#[0-9a-f]{6}$/i.test(fill)){
+          const val = fill.slice(1).toUpperCase();
           const r = parseInt(val.slice(0, 2), 16), g = parseInt(val.slice(2, 4), 16), b = parseInt(val.slice(4, 6), 16);
           const loud = Math.max(r, g, b) - Math.min(r, g, b);
-          if(loud < 28 || Math.max(r, g, b) < 40 || Math.min(r, g, b) > 225) return;
-          colourCounts[val.toUpperCase()] = (colourCounts[val.toUpperCase()] || 0) + 1;
-        });
+          if(loud >= 28 && Math.max(r, g, b) >= 40 && Math.min(r, g, b) <= 225){
+            colourCounts[val] = (colourCounts[val] || 0) + 1;
+          }
+        }
         return {
-          name: name,
-          html: info.html, text: info.text, maxSize: info.maxSize, centered: info.centered
+          name: shapeName,
+          html: info.html, text: info.text, maxSize: info.maxSize, centered: info.centered,
+          x: leaf.xf ? leaf.xf.x : 0, y: leaf.xf ? leaf.xf.y : 0,
+          w: leaf.xf ? leaf.xf.w : 0, h: leaf.xf ? leaf.xf.h : 0
         };
       }).filter(Boolean);
 
@@ -542,14 +799,13 @@
       const bodyHtml = bodyShapes.map(shape => shape.html).join("<br>");
       const bodyText = bodyShapes.map(shape => shape.text).join("\n");
 
-      const images = tags(doc, "p:pic").map((pic, at) => {
+      const images = leavesHere.filter(leaf => leaf.node.localName === "pic").map((leaf, at) => {
+        const pic = leaf.node;
         const rid = attr(tags(pic, "a:blip")[0], "r:embed");
         const target = rid ? rels[rid] : "";
         const src = target ? media[resolvePath(path, target)] : "";
-        if(!src) return null;
-        const off = tags(pic, "a:off")[0], ext = tags(pic, "a:ext")[0];
-        const x = Number(attr(off, "x")) || 0, y = Number(attr(off, "y")) || 0;
-        const w = Number(attr(ext, "cx")) || 0, h = Number(attr(ext, "cy")) || 0;
+        if(!src || !leaf.xf) return null;
+        const x = leaf.xf.x, y = leaf.xf.y, w = leaf.xf.w, h = leaf.xf.h;
         if(!w || !h) return null;
         return {
           id: "i" + index + "_" + at,
@@ -561,8 +817,14 @@
         };
       }).filter(Boolean);
 
-      const layout = !shapes.length ? "blank"
-        : (title && title.centered && !bodyShapes.length) ? "title" : "content";
+      let editorLayout = !shapes.length && !images.length ? "blank" : name;
+      if(editorLayout === "blank" && (shapes.length || images.length)) editorLayout = "content";
+      if(editorLayout === "content" && title && title.centered && !bodyShapes.length) editorLayout = "title";
+
+      const layoutBg = slideBg || theme.masterBg;
+      if(layoutBg && theme.masterBg && layoutBg.toLowerCase() !== theme.masterBg.toLowerCase()){
+        layouts[editorLayout] = Object.assign({}, layouts[editorLayout] || {}, { bg: layoutBg });
+      }
 
       slides.push({
         title: title ? title.text : "",
@@ -570,16 +832,33 @@
         body: bodyText,
         bodyHtml: bodyHtml,
         images: images,
-        layout: layout
+        layout: editorLayout,
+        shapes: shapes.map(shape => ({ name: shape.name, x: shape.x, y: shape.y, w: shape.w, h: shape.h }))
       });
     });
 
-    let accent = "";
-    Object.keys(colourCounts).sort((a, b) => colourCounts[b] - colourCounts[a])
-      .slice(0, 1).forEach(value => { accent = "#" + value.toLowerCase(); });
+    let accent = theme.colors.accent1 ? "#" + theme.colors.accent1.toLowerCase() : "";
+    if(!accent){
+      Object.keys(colourCounts).sort((a, b) => colourCounts[b] - colourCounts[a])
+        .slice(0, 1).forEach(value => { accent = "#" + value.toLowerCase(); });
+    }
 
-    return { slides: slides, background: background, accent: accent, numbers: numbers };
+    return {
+      slides: slides,
+      background: background || theme.masterBg,
+      accent: accent,
+      numbers: numbers,
+      master: {
+        bg: theme.masterBg || "",
+        ink: theme.masterInk || "",
+        font: theme.font || "",
+        title: 100,
+        body: 100
+      },
+      layouts: layouts
+    };
   }
 
   App.pptx = { build: build, read: read };
-})();
+  if(typeof module === "object" && module.exports) module.exports = App.pptx;
+})(typeof window !== "undefined" ? window : globalThis);

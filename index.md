@@ -3,25 +3,34 @@
 Where everything lives. Architecture and reasoning are in `wiki.md`; rules and
 commands in `AGENTS.md`.
 
-Last verified: 2026-12-05 · v2.4.1 · undo/redo, growable sheets, merges/formats,
-named ranges, styled XLSX import/export, DOCX/PPTX/PDF export plus PPTX import,
-deck master and element builds, per-file version history, global file search,
-Photos with tabs/saved projects/annotation, and BYOC connectors (Discord, Slack,
-Teams, Email over SMTP).
+Last verified: 2026-12-06 · v2.4.1 · shell navigation guard, contained asset
+protocol, CSP and honest save-failure state, storage meter, keyboard baseline,
+CI checks, undo/redo, growable sheets, merges/formats, NSIS installer target,
+named ranges, Excel-style formula errors with a 60-case suite, per-range data
+validation, measured 400 × 60 painting, XLSX import/export with freeze panes,
+conditional rules, merges and validation (charts reported as skipped), DOCX
+import and faithful DOCX/PPTX/PDF export, Docs safe links/image budget/table
+tools/find options, per-layout deck master, slide tables, presenter view,
+PPTX timing/theme import and PDF/image slides, per-file version history, global
+file search, Photos with
+tabs/saved projects/annotation, and BYOC connectors (Discord, Slack, Teams,
+Email over SMTP).
 
 ## Project root
 
 ```
 Quartet Office/
-├─ index.html                 Single page: rail + theme switch, four app views and the
-│                             Connectors pane, docs find bar, present overlay, sorter,
-│                             File backstage, command palette, toast
+├─ index.html                 Single page: CSP meta, rail + theme switch, four app views
+│                             and the Connectors pane, docs find bar, present overlay,
+│                             sorter, File backstage, command palette, toast
+├─ presenter.html             Standalone presenter window (current/next/notes/timer)
 ├─ styles.css                 All styles (including .single-app accent rules)
 ├─ package.json               Scripts, Electron/electron-builder dev deps, v2.4.1
 ├─ package-lock.json
 ├─ AGENTS.md · index.md · wiki.md
 ├─ js/                        Renderer (no build step, loaded in order by index.html)
-├─ test/zip.test.js           node:test suite for the ZIP writer (npm test)
+├─ test/*.test.js             node:test suites: 88 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths
+├─ .github/workflows/checks.yml  CI: syntax, tests, Docs portable artifact
 ├─ vendor/fabric.min.js       Fabric.js 7.4.0 UMD (MIT) — Photos canvas engine
 ├─ vendor/fabric.LICENSE      Fabric.js MIT licence (must ship with the bundle)
 ├─ desktop/                   Electron main process + preload + build tooling
@@ -35,32 +44,47 @@ Quartet Office/
 
 ## js/ — renderer modules
 
-Load order matters (`index.html` bottom): shared → zip → pptx → home → charts →
-bridge → docs → sheets → slides → connectors → fabric → photos. `zip.js` must
-come after `shared.js` (shared replaces `window.App`), and `pptx.js` after zip,
-before any export runs.
+`js/theme-boot.js` is the exception: it loads in `<head>` before `styles.css` so
+the first paint already has the right theme, and it is a file (not an inline
+script) because `index.html` carries a `script-src 'self'` CSP.
+
+Load order matters (`index.html` bottom): migrate → shared → formula → zip →
+docx → pptx → home → charts → bridge → docs → sheets → slides → connectors →
+fabric → photos. `migrate.js` must come before `shared.js` because `migrate()`
+runs during startup; `formula.js` is used by `sheets.js`; `zip.js` comes after
+`shared.js` (shared replaces `window.App`); `docx.js` and `pptx.js` follow zip
+and precede any import/export.
 
 | File | Exposes | Responsibility |
 | --- | --- | --- |
+| `js/theme-boot.js` | — | Pre-paint theme bootstrap: reads `quartet.theme` and sets `data-theme`/`data-theme-pref` before the stylesheet paints |
 | `js/shared.js` | `window.App` | `$`/`$$`, toast/flash/debounce/escapeHtml/relTime, `store` (`quartet.` prefix), `Files` (index + CRUD + `.quartet.json` bundles), legacy migration, modals (`ui.modal/ask/confirm/pick`), backup & restore, `goTo`, single-app detection, `--app-accent`, `onOpenFile`, theme engine (`App.theme`), ribbon tabs (`App.ribbonTab`), command palette (`App.palette`), File backstage (`App.backstage`), search across every file (`App.search`), per-file version history (`App.versions`), PDF export (`App.pdf`), undo/redo stacks (`App.history`), automatic backups (`App.backup`) |
+| `js/migrate.js` | `App.Migration` | Pure legacy migration (`lite.doc/sheet/deck` → file index); loaded before `shared.js` and tested by `node --test` |
+| `js/formula.js` | `App.Formula` | Sheets formula engine: cell/sheet references, named ranges, criteria functions, range aggregates; DOM-free and tested by `node --test` |
 | `js/zip.js` | `App.Zip` | Dependency-free stored-ZIP writer (`crc32`, `build`, `blob`) used to make `.docx`, `.xlsx` and `.pptx`; also loadable by `node --test` |
-| `js/pptx.js` | `App.pptx` | PowerPoint writer (`build`): presentation, master, layout, theme, slides, text boxes, images; converts SVG/WebP to PNG and returns the ZIP bytes. Reader (`read`): text runs, pictures, geometry and background from an existing `.pptx` |
+| `js/docx.js` | `App.docx` | Dependency-free WordprocessingML reader (`read`): body HTML with headings, runs, lists (direct numbering or a paragraph style), tables, pictures and safe links; counts skipped objects. Uses its own XML parser so `node:test` can load it |
+| `js/pptx.js` | `App.pptx` | PowerPoint writer (`build`): presentation, master, layout, theme, slides, text boxes, images, real `a:tbl` tables, deck transitions and `p:timing` element builds; converts SVG/WebP to PNG and returns the ZIP bytes. Reader (`read`): theme colours/fonts, master/layout backgrounds, text runs, pictures and grouped geometry from an existing `.pptx` |
 | `js/home.js` | `App.Home` | Shared file-browser grid (cards, rename, duplicate, delete, empty state) used by Docs/Sheets/Slides |
 | `js/charts.js` | `App.Charts` | SVG chart rendering (column/bar/line/pie) from a spec, `dataUrl()` for embedding |
 | `js/bridge.js` | `App.Bridge` | Sheet range → Doc/Slides, chart → Doc/Slides, share/open a file; in-place insert in the hub, detached hand-off in single-app windows |
-| `js/docs.js` | `App.apps.docs` | Document editor: contenteditable title/body, ribbon commands, H1–H3, links, image/table insert, page setup (margins, header/footer, page numbers), find & replace, import (.txt/.md/.html), export (`.docx`, `.doc`, PDF, `.html`, `.txt`), print, word count, autosave |
-| `js/sheets.js` | `App.apps.sheets` | Growable grid (`rows`/`cols`, insert/delete row or column with reference shifting), merges (row/col span), fills, borders, number/date formats, named ranges, column widths and row heights, range selection, formula engine (SUM/MEDIAN/PRODUCT/POWER/… plus COUNTIF/SUMIF/AVERAGEIF and text helpers), cross-sheet refs and `$` absolutes, sort selection, freeze top row/first column, conditional formatting, tabs, charts per tab (column/stacked/bar/line/area/pie), CSV and XLSX import/export (import keeps bold/italic/alignment/fill/number formats, merges and widths), PDF, snapshot undo, `rangeTable()` / `listCharts()` / `chartSvg()` for the bridge |
-| `js/slides.js` | `App.apps.slides` | Deck editor: slides, thumbnails, notes, accents, per-slide layouts, deck themes, deck master (background/ink/title face/type scale, readable auto-ink), rich text (bold/italic/underline/size/colour/bullets), free-placed images with drag/resize, slide numbers, slide and per-element builds, fade/slide transitions, apply-layout-to-all, sorter, chart slides, `.pptx` import, snapshot undo, PPTX/PDF/self-contained HTML export |
+| `js/docs.js` | `App.apps.docs` | Document editor: contenteditable title/body, ribbon commands, H1–H3, safe links, image insert with a 1600 px/650 KB fit and 3 MB document budget, table insert plus a row/column/merge/split/header/width toolbar with snapshot undo, page setup (margins, header/footer, page numbers), find & replace (match case, whole word, this/all documents, jump to hit), import (.txt/.md/.html and `.docx`), export (`.docx`, `.doc`, PDF, `.html`, `.txt`), print, word count, autosave |
+| `js/sheets.js` | `App.apps.sheets` | Growable grid (`rows`/`cols`, insert/delete row or column with reference shifting), merges (row/col span), fills, borders, number/date formats, named ranges, column widths and row heights, range selection, formula engine (SUM/MEDIAN/PRODUCT/POWER/… plus COUNTIF/SUMIF/AVERAGEIF and text helpers), cross-sheet refs and `$` absolutes, sort selection, freeze top row/first column, conditional formatting, per-range data validation (list/number/date/text with a dropdown and edit-time enforcement), tabs, charts per tab (column/stacked/bar/line/area/pie), CSV and XLSX import/export (import keeps bold/italic/alignment/fill/number formats, merges, widths, frozen panes and cellIs/containsText rules and reports skipped charts; export writes styles, merges, rules and data validation), PDF, snapshot undo for every write, `rangeTable()` / `listCharts()` / `chartSvg()` / `importEntries()` for the bridge and smoke, measured 400 × 60 open/edit |
+| `js/slides.js` | `App.apps.slides` | Deck editor: slides, thumbnails, notes, accents, per-slide layouts, deck themes, deck master plus per-layout overrides (background/ink/title face/type scale, readable auto-ink), rich text (bold/italic/underline/size/colour/bullets), free-placed images with drag/resize, editable slide tables, slide numbers, slide and per-element builds, fade/slide transitions, presenter window, apply-layout-to-all, sorter, chart slides, PDF/image deck import, `.pptx` import, snapshot undo, PPTX/PDF/self-contained HTML export |
 | `js/connectors.js` | `App.Connectors` | Connectors view: BYOC Discord (bot token or channel webhook), a Slack/Microsoft Teams/generic HTTPS webhook (Adaptive Card for Teams) and an SMTP mail account with a send form; save/test/forget, server and channel pickers, message send; talks only to `window.desktop.connectors` / `.hooks` / `.mail` |
+| `js/presenter.js` | — | Presenter-window renderer: mirrors slide state, builds, notes and timer over `BroadcastChannel`, sends next/prev/end to the audience |
 | `js/photos.js` | `App.apps.photos` | Photo editor on Fabric.js: one tab per photo with its own undo scope, project autosave through the shell, crop with aspect ratios/guides, tone stack (brightness/contrast/saturation/hue/temperature/vibrance/sharpen/blur) plus auto-enhance, preset thumbnails, before/after compare, text, shapes, arrows/step badges/redaction, brush, eyedropper, layers (visibility/lock/rename/duplicate/flatten), rotate/flip/straighten, pan and zoom-to-cursor, PNG/JPEG export at 1×/2×/original, clipboard and Docs/Slides hand-off |
 
 ## desktop/ — shell and build tooling
 
 | File | Responsibility |
 | --- | --- |
-| `desktop/main.js` | Window host. `quartet://` privileged protocol serving the project root, MIME table, per-app `BrowserWindow`s with icon and title, menu (Ctrl+0..4), `quartet:open-app` / `quartet:open-file` IPC, packaged identity from `resources/quartet-app.json`, shared `userData`, single-instance lock + `second-instance` forwarding, automatic-backup IPC (`quartet:backup-save/list/read`), photo-project IPC (`quartet:photo-save/list/read/remove`, newest ten in `<userData>\photos`), connector IPC (`quartet:connector-*`, `quartet:discord-*`; secret in `<userData>\connectors.json`), document import IPC (`quartet:xlsx-pick`, `quartet:pptx-pick`), mail IPC (`quartet:mail-*`, a `net`/`tls` SMTP client), `--smoke` harness |
-| `desktop/preload.js` | `contextBridge` → `window.desktop = { isDesktop, platform, openApp(app, fileId), onOpenFile(cb), backups, photos, connectors, hooks, mail, pdf, xlsx, pptx, versions }` — no Node beyond these |
+| `desktop/asset-path.js` | `serveAsset(root, url)` / `resolveAsset(root, pathname)`: the one containment check and file responder behind `quartet://`, shared with `npm test` and `--smoke` |
+| `desktop/smoke-sheets.js` | Self-contained renderer probe for the Sheets cards (frozen/rule/chart import, undo/redo for widths/heights/sort/freeze/rules/names, validation and export XML); stringified and run by `desktop/main.js --smoke` |
+| `desktop/smoke-slides.js` | Self-contained renderer probe for the Slides cards (layout overrides, tables, PPTX timing/table XML, themed grouped import); the presenter and PDF probes live in `desktop/main.js` |
+| `desktop/main.js` | Window host. `quartet://` privileged protocol serving the project root, MIME table, per-app `BrowserWindow`s with icon and title, menu (Ctrl+0..4), `quartet:open-app` / `quartet:open-file` IPC, packaged identity from `resources/quartet-app.json`, shared `userData`, single-instance lock + `second-instance` forwarding, automatic-backup IPC (`quartet:backup-save/list/read`), photo-project IPC (`quartet:photo-save/list/read/remove/prune/pin`, ten unpinned plus pinned in `<userData>\photos`), connector IPC (`quartet:connector-*`, `quartet:discord-*`; secret in `<userData>\connectors.json`), document import IPC (`quartet:xlsx-pick`, `quartet:pptx-pick`, `quartet:pdf-import`), presenter IPC (`quartet:presenter-open/close`), mail IPC (`quartet:mail-*`, a `net`/`tls` SMTP client), `--smoke` harness |
+| `desktop/preload.js` | `contextBridge` → `window.desktop = { isDesktop, platform, openApp(app, fileId), onOpenFile(cb), backups, photos, connectors, hooks, mail, presenter, pdf, xlsx, pptx, versions }` — no Node beyond these |
 | `desktop/package-apps.js` | Builds five portable exes into `dist/<key>/`. Per-app child process; `win.icon`; `extraResources` (identity JSON + icons); `files` list for the asar |
+| `desktop/package-installers.js` | Builds per-user NSIS setups into `dist/installers/<key>/`: assisted install, "Quartet Office" Start Menu group, uninstaller, native file association. `npm run installer`; portables stay `npm run package` |
 | `desktop/make-shortcuts.ps1` | Copies exes + `.ico` files to `%LOCALAPPDATA%\Programs\Quartet Office`, writes five Desktop shortcuts pointing at the installed copies, removes retired ZapChat/Teams entries |
 
 ## build/ and assets/
@@ -85,6 +109,9 @@ dist/<key>/win-unpacked/            unpacked build (stdout works here; used by -
   resources/quartet-app.json        this build's identity
   resources/icons/*.ico             unpacked icons (nativeImage can't read asar)
 dist/<key>/builder-*.yml            electron-builder metadata
+dist/installers/<key>/
+  Quartet <Label> Setup 2.4.1.exe    per-user NSIS installer
+  builder-debug.yml                  generated script (association + shortcuts)
 ```
 
 Installed copies (what the shortcuts run):
@@ -100,9 +127,10 @@ them behind.
 Photos is deliberately not a file app. The live canvas uses an object URL so
 undo snapshots (which reference it) stay small, and the original file's data URL
 is kept in memory for the project file and full-resolution export. After each
-burst of edits the renderer sends `{ name, w, h, bg, source, canvas }` through
-`window.desktop.photos.save`; the shell writes `<userData>\photos\<id>.json` and
-keeps the newest ten. Nothing photo-shaped is written to `localStorage` or
+burst of edits the renderer sends `{ name, w, h, bg, source, canvas, preCrop,
+preResize }` through `window.desktop.photos.save`; the shell writes
+`<userData>\photos\<id>.json` and keeps ten unpinned projects, reporting an
+eleventh instead of deleting it. Pinned projects are never pruned. Nothing photo-shaped is written to `localStorage` or
 `App.files`, so a 12 MP photo cannot exhaust the ~5 MB quota. The trade-off is
 that a browser-only run (no preload bridge) has no project store — the editor
 still works, it just cannot reopen yesterday's photo.
@@ -118,7 +146,7 @@ still works, it just cannot reopen yesterday's photo.
 | Read/write it via | the app only — `App.files` / `App.store` in `js/shared.js` |
 | Backup file | Rail → **Back up** → `quartet-office-YYYY-MM-DD.json` (downloaded) |
 | Automatic backups (last 7) | `%APPDATA%\Quartet Office\backups\quartet-<timestamp>.json` — written by the shell once a day; restore from File → Back up |
-| Photo projects (last 10) | `%APPDATA%\Quartet Office\photos\<id>.json` + `<id>.meta` — written by the shell from `js/photos.js`; reopen from Photos → Recent |
+| Photo projects (10 unpinned + pinned) | `%APPDATA%\Quartet Office\photos\<id>.json` + `<id>.meta` — written by the shell from `js/photos.js`; an 11th save asks before pruning, pinned projects are never pruned, and Recent can export/import project JSON |
 | Connector credentials (BYOC) | `%APPDATA%\Quartet Office\connectors.json` (mode 0600) — written only by `desktop/main.js`; never included in a backup |
 | Version snapshots (last 10 per file) | `%APPDATA%\Quartet Office\versions\<file id>\<timestamp>.json` — written through IPC at most every 5 minutes; restore from File → Version history |
 | Restore | Rail → **Restore** → pick that JSON (replaces everything) |
@@ -148,9 +176,9 @@ Backups contain `{ app: "quartet-office", version: 2, files: [{ meta, data }] }`
 
 | App | Format | Button |
 | --- | --- | --- |
-| Docs | `.docx` (OOXML), `.doc` (Word-compatible HTML), PDF, `.html`, `.txt`, print | ribbon right side |
+| Docs | `.docx` (OOXML with page setup, header/footer, numbering, table styles and images), `.doc` (Word-compatible HTML), PDF, `.html`, `.txt`, print; `.docx` import | ribbon right side / Import Word |
 | Sheets | `.xlsx` (all tabs, with fonts/fills/borders/alignment/number formats/date serials), CSV of the active tab, PDF; chart `.svg` | `XLSX`, `CSV`, `PDF`, chart strip |
-| Slides | `.pptx` (OOXML, with the deck master), PDF, self-contained `.html` deck (keyboard-navigable); `.pptx` import | `PPTX`, `PDF`, `Download`, `Import PPTX` |
+| Slides | `.pptx` (OOXML, with the deck master, tables, transitions and builds), PDF, self-contained `.html` deck (keyboard-navigable); `.pptx` import; PDF/images as slides | `PPTX`, `PDF`, `Download`, `Import PPTX`, `PDF pages`, `Images` |
 | Photos | `.png` (transparency) or `.jpg` (quality slider) at 1×, 2× or the original photo's resolution; canvas is flattened; metadata stripped; also clipboard and Docs/Slides | `Export`, `Copy image`, `To Docs`, `To Slides` |
 
 ## Find it fast
@@ -172,7 +200,9 @@ Backups contain `{ app: "quartet-office", version: 2, files: [{ meta, data }] }`
 | Theme switching | `js/shared.js` `applyTheme` / `setTheme`; bootstrap in `index.html` `<head>` |
 | Ribbon tabs | `js/shared.js` `ribbonTab`; `data-tab` attributes in `index.html` |
 | Command palette | `js/shared.js` `commandList` / `openPalette` |
-| Docs find bar | `js/docs.js` find & replace block |
+| Docs find bar / all-document results | `js/docs.js` find & replace block |
+| Docs table tools | `js/docs.js` `tableCommand`, `tableUndo`/`tableRedo`; `#doc-table-tools` in `index.html` |
+| DOCX reader | `js/docx.js` (`App.docx.read`); import via `quartet:docx-pick` in `desktop/main.js` |
 | Sheets sort / freeze | `js/sheets.js` `sortSelection`, `toggleFreeze` |
 | Undo / redo | `js/shared.js` `history`; snapshots in `js/sheets.js` (`restoreSnap`) and `js/slides.js` (`restoreSnap`) |
 | Grid size / insert or delete row | `js/sheets.js` `grow`, `restructure`, `remapRefs` |
@@ -180,11 +210,18 @@ Backups contain `{ app: "quartet-office", version: 2, files: [{ meta, data }] }`
 | Conditional formatting | `js/sheets.js` `ruleAt` / `addRule` / `clearRules`; data in `tab.rules` |
 | Connectors, Discord credential, send | `js/connectors.js`; main-process verbs in `desktop/main.js` (connectors section) |
 | Slack / generic webhook, save and send | `js/connectors.js` (`hook*`); `desktop/main.js` (`quartet:webhook-*`) |
-| DOCX export, images/tables, page setup | `js/docs.js` (`docxBlob`, `wordBlocks`, `insertTable`) |
-| XLSX export/import | `js/sheets.js` (`xlsxBlob`, `importWorkbook`, `parseStyles`); unzip in `desktop/main.js` |
+| DOCX export, images/tables, page setup | `js/docs.js` (`docxParts`, `docxBlob`, `wordBlocks`, `insertTable`) |
+| DOCX import | `js/docx.js` (`App.docx.read`), `quartet:docx-pick` in `desktop/main.js`; button `#docs-import-docx` |
+| Docs links, image budget | `js/docs.js` (`sanitize`, `fitImage`, `insertImageDataUrl`); `quartet:open-external` in `desktop/main.js` |
+| XLSX export/import | `js/sheets.js` (`xlsxBlob`, `importWorkbook`, `parseStyles`, `parseRules`, `parseFreeze`, `parseDxfs`); unzip in `desktop/main.js`; frozen/rules/chart summary in `importReport` |
+| Sheets formula errors + tests | `js/formula.js` (`ERR`, `isError`), `test/formula.test.js`; renderers use `Formula.isError` |
+| Sheets data validation | `js/sheets.js` (`validationProblem`, `validationAt`, `openValidation`); `tab.validations`; exported by `sheetXml` |
 | PPTX export | `js/pptx.js` (`App.pptx.build`); button in `js/slides.js` |
 | PPTX import | `App.pptx.read` in `js/pptx.js`; `quartet:pptx-pick` in `desktop/main.js` |
-| Deck master, element builds | `js/slides.js` (`masterValues`, `applyMaster`, `buildTargets`, `renderBuilds`); markup `#master-panel`, `#build-list` |
+| Deck master, per-layout overrides, element builds | `js/slides.js` (`masterValues`, `masterValuesFor`, `applyMaster`, `buildTargets`, `renderBuilds`); markup `#master-panel`, `#build-list` |
+| Slide tables | `js/slides.js` (`renderTables`, `tablePrint`); `js/pptx.js` (`tableFrame`) |
+| Presenter view | `presenter.html`, `js/presenter.js`, `desktop/main.js` (`openPresenter`) |
+| PDF/image slides | `js/slides.js` (`imageDeck`), `desktop/main.js` (`quartet:pdf-import`) |
 | Named ranges | `js/sheets.js` (`book.names`, `openNames`) |
 | Styled XLSX export | `js/sheets.js` (`styleRegistry`, `sheetXml`, `xlsxBlob`) |
 | Email connector, SMTP client | `js/connectors.js` (`mail*`); `desktop/main.js` (`quartet:mail-*`, `smtpSession`) |
@@ -193,6 +230,7 @@ Backups contain `{ app: "quartet-office", version: 2, files: [{ meta, data }] }`
 | Version history | `App.versions` in `js/shared.js`; `quartet:version-*` in `desktop/main.js` |
 | Search every file | `searchAll` / `#gsearch` in `js/shared.js` |
 | ZIP writer and its test | `js/zip.js`, `test/zip.test.js` (`npm test`) |
+| DOCX reader and its test | `js/docx.js`, `test/docx.test.js` (`npm test`) |
 | Photo canvas, tabs, projects, crop, tone, layers | `js/photos.js` (`placeImage`, `applyTab`, `saveProject`, `buildCrop`, `filtersFor`, `renderLayers`); engine `vendor/fabric.min.js` |
 | Slide layouts and themes | `js/slides.js` `LAYOUTS`, `THEMES`, `applyLook` |
 | File backstage | `js/shared.js` `BACKSTAGE`, `openBackstage`; markup `#backstage` |

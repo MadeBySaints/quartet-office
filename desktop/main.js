@@ -7,12 +7,13 @@
    Launching a shortcut while Quartet is already running forwards the request
    to the running process instead of starting a second copy. */
 
-const { app, BrowserWindow, Menu, ipcMain, protocol, shell, dialog } = require("electron");
+const { app, BrowserWindow, Menu, ipcMain, protocol, shell, dialog, session } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const zlib = require("node:zlib");
 const net = require("node:net");
 const tls = require("node:tls");
+const { serveAsset } = require("./asset-path");
 
 const ROOT = path.join(__dirname, "..");
 const APPS = { docs: "Docs", sheets: "Sheets", slides: "Slides", photos: "Photos" };
@@ -43,20 +44,36 @@ const PROFILE = process.env.QUARTET_USER_DATA
   : path.join(app.getPath("appData"), "Quartet Office");
 app.setPath("userData", PROFILE);
 
-const MIME = {
-  ".html": "text/html; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".ico": "image/x-icon",
-  ".woff2": "font/woff2"
-};
-
 const smoke = process.argv.indexOf("--smoke") !== -1;
 const windows = new Map();
+
+/* ------------------------------------------------------------------ trust */
+/* The UI is served from quartet://app. A page anywhere else is not Quartet, so
+   it must never keep the preload bridge, ask for a permission or reach a
+   handler that touches the profile, a document or a credential. */
+const APP_ORIGIN = "quartet://app/";
+const isAppUrl = url => String(url || "").indexOf(APP_ORIGIN) === 0;
+
+function openExternally(url){
+  if(smoke) return;   /* a smoke run must never open a real browser window */
+  if(/^https?:/i.test(String(url || ""))) shell.openExternal(url);
+}
+
+function fromApp(event){
+  try {
+    const frame = event.senderFrame;
+    return !!(frame && !frame.parent && isAppUrl(frame.url));
+  } catch(e){ return false; }
+}
+
+/* Every document/credential/profile handler goes through this wrapper: a frame
+   that is not the app's own top frame is refused before the handler runs. */
+function onCall(channel, fn){
+  ipcMain.handle(channel, (event, ...args) => {
+    if(!fromApp(event)) return { ok: false, error: "Not available to this page." };
+    return fn(event, ...args);
+  });
+}
 
 /* Connector credentials are secrets, so they get their own file in the profile.
    A smoke run uses a separate file and deletes it, so a test can never touch a
@@ -85,22 +102,9 @@ protocol.registerSchemesAsPrivileged([{
 
 function serve(){
   protocol.handle("quartet", async request => {
-    const url = new URL(request.url);
-    let rel = decodeURIComponent(url.pathname || "/");
-    if(rel === "/" || rel === "") rel = "/index.html";
-
-    const full = path.join(ROOT, path.normalize(rel));
-    if(full.indexOf(ROOT) !== 0){
-      return new Response("Forbidden", { status: 403 });
-    }
-    try {
-      const data = await fs.promises.readFile(full);
-      return new Response(data, {
-        headers: { "content-type": MIME[path.extname(full).toLowerCase()] || "application/octet-stream" }
-      });
-    } catch(e){
-      return new Response("Not found: " + rel, { status: 404 });
-    }
+    const result = await serveAsset(ROOT, request.url);
+    const headers = result.type ? { "content-type": result.type } : {};
+    return new Response(result.body, { status: result.status, headers: headers });
   });
 }
 
@@ -139,6 +143,7 @@ function createWindow(appName){
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       spellcheck: true
     }
   });
@@ -149,11 +154,60 @@ function createWindow(appName){
   /* Belt and braces: if the platform never fires ready-to-show, still show. */
   win.webContents.once("did-finish-load", () => { if(!smoke) win.show(); });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if(/^https?:/i.test(url)) shell.openExternal(url);
+    openExternally(url);
     return { action: "deny" };
   });
+  /* A link in a document must not navigate the app window: the window keeps its
+     preload (and with it backups, photos, versions and connectors) only while it
+     is Quartet. Same-origin navigations still work. */
+  const stayInApp = (event, url) => {
+    if(isAppUrl(url)) return;
+    event.preventDefault();
+    openExternally(url);
+  };
+  win.webContents.on("will-navigate", stayInApp);
+  win.webContents.on("will-redirect", stayInApp);
 
   win.loadURL("quartet://app/index.html" + (appName ? "?app=" + appName : ""));
+  return win;
+}
+
+function openPresenter(){
+  const existing = windows.get("presenter");
+  if(existing && !existing.isDestroyed()){
+    if(!smoke){ existing.show(); existing.focus(); }
+    return existing;
+  }
+  const win = new BrowserWindow({
+    width: 1100,
+    height: 760,
+    minWidth: 720,
+    minHeight: 520,
+    show: false,
+    title: "Quartet Presenter",
+    backgroundColor: "#0b0e16",
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+  windows.set("presenter", win);
+  win.on("closed", () => windows.delete("presenter"));
+  win.once("ready-to-show", () => { if(!smoke) win.show(); });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    openExternally(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (event, url) => {
+    if(isAppUrl(url)) return;
+    event.preventDefault();
+    openExternally(url);
+  });
+  win.loadURL("quartet://app/presenter.html");
+  if(!smoke) win.show();
   return win;
 }
 
@@ -445,6 +499,210 @@ async function runSmoke(win){
   }
   console.log("SMOKE_V23 " + JSON.stringify(v23));
 
+  /* Docs: safe links, an image budget, table editing, find options, DOCX
+     export parts and a structural DOCX import. The exported package is left in
+     the scratch profile as __smoke.docx for a converter to open. */
+  let docs = null;
+  try {
+    docs = await win.webContents.executeJavaScript(`(async function(){
+      var out = {};
+      var view = document.getElementById("view-docs");
+      document.querySelectorAll(".view").forEach(function(v){ v.classList.toggle("active", v === view); });
+      var wait = function(ms){ return new Promise(function(done){ setTimeout(done, ms); }); };
+      var png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+      var dirty = App.apps.docs.sanitize('<p><a id="bad" href="javascript:alert(1)">bad</a> ' +
+        '<a id="data" href="data:text/html,x">data</a> <a id="ok" href="https://example.com">ok</a> ' +
+        '<a id="anchor" href="#target">anchor</a></p><p id="target">target</p>');
+      out.linkSanitized = dirty.indexOf("javascript:") === -1 && dirty.indexOf("data:text/html") === -1 &&
+        dirty.indexOf('href="https://example.com"') !== -1 && dirty.indexOf('href="#target"') !== -1;
+
+      var doc = App.Files.create("doc", "__smoke docs", { html:
+        '<p>cat category API api</p><p><a id="web" href="https://example.com/quartet">web</a> ' +
+        '<a id="anchor2" href="#target">anchor</a> <a id="file" href="file:///C:/secret.txt">file</a></p>' +
+        '<p id="target">target</p>' +
+        '<table><tbody><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></tbody></table>' +
+        '<ul><li>One</li><li>Two</li></ul>' });
+      App.apps.docs.open(doc.id);
+      var beforeHref = location.href;
+      var web = document.getElementById("web");
+      if(web) web.click();
+      await wait(120);
+      out.linkStayed = location.href === beforeHref;
+      var anchor = document.getElementById("anchor2");
+      if(anchor) anchor.click();
+      out.anchorStayed = location.href === beforeHref;
+      var fileLink = document.getElementById("file");
+      if(fileLink) fileLink.click();
+      out.fileMessage = (document.getElementById("toast").textContent || "").indexOf("not safe") !== -1;
+      var ext = await window.desktop.openExternal("https://example.com/quartet");
+      out.openExternal = !!(ext && ext.ok === true && ext.opened === false);
+
+      var canvas = document.createElement("canvas");
+      canvas.width = 4000;
+      canvas.height = 3000;
+      var ctx = canvas.getContext("2d");
+      var grad = ctx.createLinearGradient(0, 0, 4000, 3000);
+      grad.addColorStop(0, "#c43e1c");
+      grad.addColorStop(1, "#2b579a");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 4000, 3000);
+      var big = canvas.toDataURL("image/jpeg", 0.92);
+      out.bigSourceKb = Math.round(big.length * 2 / 1024);
+      var fitted = await App.apps.docs.insertImageDataUrl(big, "12mp.jpg");
+      out.imageInserted = !!fitted;
+      out.imageStoredKb = fitted ? Math.round(fitted.stored / 1024) : 0;
+      out.imageEdge = fitted ? Math.max(fitted.width, fitted.height) : 99999;
+      out.meter = App.apps.docs.imageBytes() > 0;
+      var savedDoc = App.Files.get(doc.id) || {};
+      out.docBytes = savedDoc.html ? savedDoc.html.length : 0;
+      out.docUnder = out.docBytes < 1.5 * 1024 * 1024;
+
+      function focusCell(rowIndex, cellIndex){
+        var table = document.querySelector("#doc-body table");
+        if(!table || !table.rows[rowIndex] || !table.rows[rowIndex].cells[cellIndex]) return false;
+        var cell = table.rows[rowIndex].cells[cellIndex];
+        var range = document.createRange();
+        range.selectNodeContents(cell);
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        return true;
+      }
+      var table = document.querySelector("#doc-body table");
+      var beforeRows = table.rows.length;
+      focusCell(1, 0);
+      await App.apps.docs.tableCommand("row-add");
+      focusCell(2, 0);
+      await App.apps.docs.tableCommand("row-add");
+      table = document.querySelector("#doc-body table");
+      out.rowsAdded = table.rows.length - beforeRows === 2;
+      focusCell(0, 0);
+      await App.apps.docs.tableCommand("col-del");
+      out.colsAfter = table.rows[0].cells.length;
+      App.apps.docs.tableUndo();
+      focusCell(1, 0);
+      table = document.querySelector("#doc-body table");
+      var row = table.rows[1];
+      var range2 = document.createRange();
+      range2.setStart(row.cells[0], 0);
+      range2.setEnd(row.cells[1], row.cells[1].childNodes.length);
+      var sel2 = window.getSelection();
+      sel2.removeAllRanges();
+      sel2.addRange(range2);
+      await App.apps.docs.tableCommand("merge");
+      table = document.querySelector("#doc-body table");
+      out.merged = table.rows[1].cells.length === 1 && table.rows[1].cells[0].colSpan === 2;
+      focusCell(0, 0);
+      await App.apps.docs.tableCommand("header");
+      out.headerOff = !document.querySelector("#doc-body table th");
+      focusCell(0, 0);
+      await App.apps.docs.tableCommand("header");
+      out.headerOn = !!document.querySelector("#doc-body table th");
+      var undos = 0;
+      while(undos < 20 && App.apps.docs.tableUndo()) undos++;
+      out.undoSteps = undos;
+      out.backToStart = document.querySelector("#doc-body table").rows.length === beforeRows;
+
+      var exportTable = document.createElement("table");
+      exportTable.innerHTML = '<tbody><tr><th style="background:#ffeecc">Head</th><th>Two</th></tr>' +
+        '<tr><td colspan="2">Wide</td></tr></tbody>';
+      document.getElementById("doc-body").appendChild(exportTable);
+      App.apps.docs.page({ header: "Smoke header", footer: "Smoke footer", numbers: true, margins: "normal" });
+      var parts = await App.apps.docs.docxParts();
+      var map = {};
+      parts.forEach(function(p){ map[p.name] = p.data; });
+      var xml = map["word/document.xml"] || "";
+      out.docxParts = !!map["word/styles.xml"] && !!map["word/_rels/document.xml.rels"];
+      out.docxSect = xml.indexOf('w:pgSz w:w="11906"') !== -1 && xml.indexOf('w:pgMar w:top="1296"') !== -1;
+      out.docxHeader = !!map["word/header1.xml"] && xml.indexOf("w:headerReference") !== -1;
+      out.docxFooter = !!map["word/footer1.xml"] && xml.indexOf("w:footerReference") !== -1;
+      out.docxTable = xml.indexOf("<w:tblBorders>") !== -1 && xml.indexOf("<w:tblHeader/>") !== -1 &&
+        xml.indexOf('<w:gridSpan w:val="2"/>') !== -1 && xml.indexOf('w:fill="FFEECC"') !== -1;
+      out.docxLists = xml.indexOf("<w:numPr>") !== -1 && !!map["word/numbering.xml"];
+      out.docxImages = xml.indexOf("<wp:extent") !== -1 && Object.keys(map).some(function(n){ return n.indexOf("word/media/") === 0; });
+      var bytes = await App.apps.docs.docxBlob();
+      out.docxBytes = bytes.length;
+      var bin = "";
+      for(var bi = 0; bi < bytes.length; bi += 0x8000){
+        bin += String.fromCharCode.apply(null, bytes.subarray(bi, bi + 0x8000));
+      }
+      out.docxData = btoa(bin);
+
+      var importedParts = {
+        "word/document.xml": '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+          'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
+          'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ' +
+          'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><w:body>' +
+          '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Imported</w:t></w:r></w:p>' +
+          '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Bold</w:t></w:r></w:p>' +
+          '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Item</w:t></w:r></w:p>' +
+          '<w:tbl><w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc><w:p><w:r><w:t>H</w:t></w:r></w:p></w:tc></w:tr>' +
+          '<w:tr><w:tc><w:p><w:r><w:t>V</w:t></w:r></w:p></w:tc></w:tr></w:tbl>' +
+          '<w:p><w:r><w:drawing><wp:inline><wp:extent cx="914400" cy="914400"/>' +
+          '<wp:docPr id="1" name="Pic" descr="Pic"/><a:graphic><a:graphicData><a:blip r:embed="rIdImg1"/>' +
+          '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p></w:body></w:document>',
+        "word/_rels/document.xml.rels": '<Relationships><Relationship Id="rIdImg1" Target="media/image1.png"/></Relationships>',
+        "word/numbering.xml": '<w:numbering><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0">' +
+          '<w:numFmt w:val="decimal"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>'
+      };
+      var imported = await App.apps.docs.importDocx(importedParts, { "word/media/image1.png": png }, "smoke.docx", 0);
+      await wait(120);
+      var importedHtml = document.getElementById("doc-body").innerHTML;
+      out.imported = App.apps.docs.active() === imported.id;
+      out.importHeading = importedHtml.indexOf("<h1>Imported</h1>") !== -1;
+      out.importBold = importedHtml.indexOf("<b>Bold</b>") !== -1;
+      out.importList = importedHtml.indexOf("<ol><li>Item</li></ol>") !== -1;
+      out.importTable = importedHtml.indexOf("<th") !== -1 && importedHtml.indexOf("<td") !== -1;
+      out.importImage = importedHtml.indexOf("<img") !== -1 && importedHtml.indexOf("data:image/") !== -1;
+
+      var findOne = App.Files.create("doc", "__smoke find one", { html: "<p>cat category API api</p>" });
+      var findTwo = App.Files.create("doc", "__smoke find two", { html: "<p>cat</p>" });
+      App.apps.docs.open(findOne.id);
+      var findInput = document.getElementById("find-input");
+      var findCase = document.getElementById("find-case");
+      var findWord = document.getElementById("find-word");
+      var findScope = document.getElementById("find-scope");
+      findInput.value = "cat";
+      findWord.checked = true;
+      findInput.dispatchEvent(new Event("input", { bubbles: true }));
+      out.wholeWord = document.getElementById("find-count").textContent === "1 of 1";
+      findWord.checked = false;
+      findCase.checked = true;
+      findInput.value = "API";
+      findInput.dispatchEvent(new Event("input", { bubbles: true }));
+      out.matchCase = document.getElementById("find-count").textContent === "1 of 1";
+      findCase.checked = false;
+      findInput.value = "cat";
+      findScope.value = "all";
+      findScope.dispatchEvent(new Event("change", { bubbles: true }));
+      out.allResults = document.querySelectorAll("#find-results .find-result").length;
+      var result = document.querySelector("#find-results .find-result");
+      var resultName = result && result.querySelector("strong") ? result.querySelector("strong").textContent : "";
+      if(result) result.click();
+      await wait(120);
+      out.jumpFile = !!resultName && document.getElementById("doc-name").value === resultName;
+      out.jumpSelected = window.getSelection().toString() === "cat";
+
+      App.Files.remove(doc.id);
+      App.Files.remove(imported.id);
+      App.Files.remove(findOne.id);
+      App.Files.remove(findTwo.id);
+      document.getElementById("docs-back").click();
+      return out;
+    })()`);
+  } catch(e){
+    console.log("SMOKE_DOCS_FAIL " + (e && e.stack ? e.stack : e));
+  }
+  if(docs && docs.docxData){
+    try {
+      fs.writeFileSync(path.join(app.getPath("userData"), "__smoke.docx"),
+        Buffer.from(docs.docxData, "base64"));
+    } catch(e){}
+    delete docs.docxData;
+  }
+  console.log("SMOKE_DOCS " + JSON.stringify(docs));
+
   /* Undo/redo, a grid that grows, and an automatic backup written to disk. */
   let growth = null;
   try {
@@ -617,6 +875,8 @@ async function runSmoke(win){
   try {
     photos = await win.webContents.executeJavaScript(`(async function(){
       var out = {};
+      window.__photoErrors = [];
+      window.addEventListener("error", function(e){ window.__photoErrors.push(String(e.error && e.error.stack || e.message)); });
       out.fabric = !!(window.fabric && window.fabric.Canvas);
       var view = document.getElementById("view-photos");
       document.querySelectorAll(".view").forEach(function(v){ v.classList.toggle("active", v === view); });
@@ -643,6 +903,10 @@ async function runSmoke(win){
       App.apps.photos.setCropRatio("free");
       out.ratioCleared = App.apps.photos.cropRatio() === 0;
       out.preset = App.apps.photos.applyPreset("warm");
+      out.curves = App.apps.photos.applySCurve();
+      out.levels = App.apps.photos.setLevel("black", 8);
+      var curvePng = App.apps.photos.exportDataURL("png");
+      out.curveBytes = curvePng ? curvePng.length : 0;
       out.arrow = !!App.apps.photos.addArrow();
       out.badge = !!App.apps.photos.addBadge();
       out.redacted = await App.apps.photos.redactRegion(4, 4, 24, 18);
@@ -662,14 +926,102 @@ async function runSmoke(win){
       var after = App.apps.photos.size();
       out.reopenedSize = after.width + "x" + after.height;
       out.reopenedObjects = App.apps.photos.objects();
+      out.curvesRestored = !!(App.apps.photos.curves() && App.apps.photos.curves().rgb);
+      out.resized = App.apps.photos.resizeCanvas(80, 60) && App.apps.photos.size().width === 80;
+      out.resizeBack = App.apps.photos.reResize() && App.apps.photos.size().width === 64;
+      document.querySelector('.photo-tool[data-tool="crop"]').click();
+      App.apps.photos.crop();
+      out.cropChanged = App.apps.photos.size().width < 64;
+      out.cropBack = App.apps.photos.reCrop() && App.apps.photos.size().width === 64;
+      App.apps.photos.selectAll();
+      out.grouped = !!App.apps.photos.groupSelection();
+      out.groupedObjects = App.apps.photos.objects();
+      out.blend = App.apps.photos.setBlend("multiply") && App.apps.photos.blend();
+      out.mask = App.apps.photos.toggleMask() && App.apps.photos.masked();
+      out.savedGroup = await App.apps.photos.saveProject();
+      var groupedProjects = await App.apps.photos.projects();
+      out.reopenedGroup = !!(groupedProjects.length && await App.apps.photos.openProject(groupedProjects[0].id));
+      out.reopenedMask = App.apps.photos.objects() === 1;
       out.stage = Math.round(document.querySelector(".photo-stage").getBoundingClientRect().height);
       out.inspector = Math.round(document.querySelector(".photo-inspector").getBoundingClientRect().width);
+      out.errors = window.__photoErrors;
       return out;
     })()`);
   } catch(e){
     console.log("SMOKE_PHOTOS_FAIL " + (e && e.stack ? e.stack : e));
   }
   console.log("SMOKE_PHOTOS " + JSON.stringify(photos));
+
+  /* Photo retention: an eleventh save reports the candidates instead of
+     deleting them, and a pinned project is never offered for pruning. */
+  let retention = null;
+  try {
+    retention = await win.webContents.executeJavaScript(`(async function(){
+      var out = {};
+      var api = window.desktop.photos;
+      var ids = [];
+      var last = null;
+      for(var i = 0; i < 11; i++){
+        var id = "pretain" + i;
+        ids.push(id);
+        last = await api.save(id, { app:"quartet-photo", name:"Retention " + i,
+          w:8, h:8, canvas:{ objects:[] }, savedAt: Date.now() + i });
+      }
+      var afterEleven = await api.list();
+      out.needsPrune = !!last && last.needsPrune === true;
+      out.countAfterEleven = afterEleven.filter(function(p){ return ids.indexOf(p.id) >= 0; }).length;
+      var pinned = await api.pin(ids[0], true);
+      out.pinned = !!(pinned && pinned.ok && pinned.pinned);
+      var pinnedLast = await api.save(ids[1], { app:"quartet-photo", name:"Retention 1",
+        w:8, h:8, canvas:{ objects:[] }, savedAt: Date.now() + 20 });
+      out.pinnedSafe = !!pinnedLast && !pinnedLast.prune.some(function(p){ return p.id === ids[0]; });
+      var pruned = await api.prune((pinnedLast && pinnedLast.prune || []).map(function(p){ return p.id; }));
+      var afterPrune = await api.list();
+      out.pruneRemoved = pruned.removed;
+      out.pinnedStillThere = afterPrune.some(function(p){ return p.id === ids[0] && p.pinned; });
+      for(var j = 0; j < ids.length; j++) await api.remove(ids[j]);
+      return out;
+    })()`);
+  } catch(e){
+    console.log("SMOKE_PHOTO_RETENTION_FAIL " + (e && e.stack ? e.stack : e));
+  }
+  console.log("SMOKE_PHOTO_RETENTION " + JSON.stringify(retention));
+
+  if(process.env.QUARTET_PHOTO_PERF){
+    let perf = null;
+    try {
+      perf = await win.webContents.executeJavaScript(`(async function(){
+        var out = {};
+        var source = document.createElement("canvas");
+        source.width = 6000;
+        source.height = 4000;
+        var ctx = source.getContext("2d");
+        var grad = ctx.createLinearGradient(0, 0, 6000, 4000);
+        grad.addColorStop(0, "#1b2b4b");
+        grad.addColorStop(1, "#c43e1c");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 6000, 4000);
+        var url = source.toDataURL("image/jpeg", 0.82);
+        var started = performance.now();
+        await App.apps.photos.openDataURL(url, "24mp.jpg");
+        out.openMs = Math.round((performance.now() - started) * 10) / 10;
+        out.proxy = App.apps.photos.size().width + "x" + App.apps.photos.size().height;
+        out.brushMs = App.apps.photos.brushStrokeProbe();
+        started = performance.now();
+        var exported = App.apps.photos.exportDataURL("jpeg", 0.9, "native");
+        out.exportMs = Math.round((performance.now() - started) * 10) / 10;
+        out.exportBytes = exported ? exported.length : 0;
+        out.full = await new Promise(function(resolve){
+          var img = new Image();
+          img.onload = function(){ resolve(img.naturalWidth + "x" + img.naturalHeight); };
+          img.onerror = function(){ resolve("unreadable"); };
+          img.src = exported;
+        });
+        return out;
+      })()`);
+    } catch(e){ console.log("SMOKE_PHOTOS_PERF_FAIL " + (e && e.stack ? e.stack : e)); }
+    console.log("SMOKE_PHOTOS_PERF " + JSON.stringify(perf));
+  }
 
   /* Exercise the cross-app hand-off: make a workbook here, ask the shell to
      open it in a Sheets window, then read that window back. */
@@ -696,8 +1048,452 @@ async function runSmoke(win){
   }
   console.log("SMOKE_HANDOFF " + JSON.stringify(handoff));
 
+  /* A refused write must leave the indicator on "Not saved", warn once, and
+     still let the open file be exported. The store is made to refuse ONLY the
+     file payload, then allowed again so the click-to-retry path can be proven. */
+  let save = null;
+  try {
+    save = await win.webContents.executeJavaScript(`(async function(){
+      var out = {};
+      var native = Storage.prototype.setItem;
+      var toastEl = document.getElementById("toast");
+      var toasts = 0;
+      var lastToast = "";
+      var observer = new MutationObserver(function(){
+        var text = String(toastEl.textContent);
+        if(text.indexOf("storage is full") !== -1 && text !== lastToast){
+          toasts++;
+          lastToast = text;
+        }
+      });
+      observer.observe(toastEl, { childList: true, characterData: true, subtree: true });
+
+      var book = App.Files.create("sheet", "__smoke full", { active: 0,
+        tabs: [{ name: "S1", cells: { A1: "one" }, style: {}, charts: [], rules: [] }] });
+      App.apps.sheets.open(book.id);
+
+      var fx = document.getElementById("fx-input");
+      var type = function(value){
+        fx.value = value;
+        fx.dispatchEvent(new Event("input", { bubbles: true }));
+        App.apps.sheets.commit();
+      };
+      var wait = function(ms){ return new Promise(function(done){ setTimeout(done, ms); }); };
+
+      Storage.prototype.setItem = function(key, value){
+        if(String(key).indexOf("quartet.file.") === 0){
+          throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+        }
+        return native.apply(this, arguments);
+      };
+
+      type("two");
+      await wait(900);
+      var indicator = document.getElementById("sheet-saved");
+      out.indicator = indicator.textContent;
+      out.failed = indicator.classList.contains("save-failed");
+      out.toastsFirst = toasts;
+
+      type("three");
+      await wait(900);
+      out.toastsSecond = toasts;
+
+      var bytes = App.apps.sheets.xlsxBuild();
+      out.exportBytes = bytes ? bytes.length : 0;
+
+      Storage.prototype.setItem = native;
+      indicator.click();
+      await wait(900);
+      out.retried = indicator.textContent;
+      var back = App.Files.get(book.id) || {};
+      out.retrySaved = back.tabs ? back.tabs[0].cells.A1 : "";
+      observer.disconnect();
+      App.Files.remove(book.id);
+      return out;
+    })()`);
+  } catch(e){
+    console.log("SMOKE_SAVE_FAIL " + (e && e.stack ? e.stack : e));
+  }
+  console.log("SMOKE_SAVE " + JSON.stringify(save));
+
+  /* Keyboard baseline: every button has a name, the theme group reports its
+     pressed state, and a modal traps Tab and returns focus to its opener. */
+  let a11y = null;
+  try {
+    a11y = await win.webContents.executeJavaScript(`(async function(){
+      var out = {};
+      var unnamed = [];
+      Array.prototype.forEach.call(document.querySelectorAll("button"), function(b){
+        var name = b.getAttribute("aria-label") || b.getAttribute("aria-labelledby") ||
+          b.getAttribute("title") || (b.textContent || "").trim();
+        if(!name) unnamed.push(b.id || b.className || b.tagName);
+      });
+      out.buttons = document.querySelectorAll("button").length;
+      out.unnamed = unnamed.slice(0, 5);
+      out.themePressed = Array.prototype.every.call(document.querySelectorAll("button[data-theme-pref]"), function(b){
+        return b.getAttribute("aria-pressed") === "true" || b.getAttribute("aria-pressed") === "false";
+      });
+
+      /* Single-app windows hide the rail and the smoke run has switched views,
+         so use the first control that is actually visible right now. */
+      var opener = Array.prototype.filter.call(
+        document.querySelectorAll("button, input, select, textarea, [tabindex='0']"),
+        function(el){ return el.offsetParent !== null && !el.disabled && el.tabIndex >= 0; }
+      )[0];
+      out.opener = !!opener;
+      if(opener) opener.focus();
+      var pending = App.ui.ask({ title: "Smoke a11y", label: "Name", value: "x" });
+      await new Promise(function(done){ setTimeout(done, 80); });
+      var wrap = document.querySelector(".modal-wrap");
+      out.opened = !!wrap && wrap.contains(document.activeElement);
+      out.labelled = !!(wrap && wrap.querySelector(".modal").getAttribute("aria-label") === "Smoke a11y");
+      var list = wrap ? Array.prototype.filter.call(wrap.querySelectorAll("button, input"), function(el){
+        return !el.disabled && el.offsetParent !== null;
+      }) : [];
+      var first = list[0], last = list[list.length - 1];
+      last.focus();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+      out.trappedForward = document.activeElement === first;
+      first.focus();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true }));
+      out.trappedBack = document.activeElement === last;
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      await pending;
+      out.closed = !document.querySelector(".modal-wrap");
+      out.restored = !!opener && document.activeElement === opener;
+
+      /* A file card opens from the keyboard, not just the mouse. */
+      var doc = App.Files.create("doc", "__smoke a11y card", { html: "<p>card</p>" });
+      App.apps.docs.show();
+      var card = Array.prototype.filter.call(document.querySelectorAll("#docs-files .file-card"), function(el){
+        return (el.getAttribute("aria-label") || "").indexOf("__smoke a11y card") !== -1;
+      })[0];
+      out.card = !!card;
+      if(card){
+        card.focus();
+        card.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        out.cardOpened = App.apps.docs.active() === doc.id;
+        if(out.cardOpened) document.getElementById("docs-back").click();
+      }
+      App.Files.remove(doc.id);
+      App.apps.docs.show();
+      return out;
+    })()`);
+  } catch(e){
+    console.log("SMOKE_A11Y_FAIL " + (e && e.stack ? e.stack : e));
+  }
+  console.log("SMOKE_A11Y " + JSON.stringify(a11y));
+
+  /* The File backstage storage meter: it matches the stored keys, warns at 80%,
+     and recovers when space is freed while the pane is open. */
+  let quota = null;
+  try {
+    quota = await win.webContents.executeJavaScript(`(async function(){
+      var out = {};
+      var doc = App.Files.create("doc", "__smoke quota", { html: "<p>" + new Array(800).join("x") + "</p>" });
+      App.backstage.open();
+      var nav = Array.prototype.filter.call(document.querySelectorAll("#bs-nav button"), function(b){
+        return b.textContent === "Storage";
+      })[0];
+      out.nav = !!nav;
+      if(nav) nav.click();
+      await new Promise(function(done){ setTimeout(done, 100); });
+      var text = document.getElementById("bs-storage-text");
+      var fill = document.getElementById("bs-storage-fill");
+      out.text = text ? text.textContent : "";
+      out.width = fill ? parseInt(fill.style.width, 10) || 0 : 0;
+      out.largest = document.querySelectorAll("#bs-largest .bs-largest-row").length >= 1;
+
+      var key = "quartet.__smoke.fill";
+      var big = new Array(2150001).join("x");
+      var wrote = true;
+      try { localStorage.setItem(key, big); } catch(e){ wrote = false; }
+      out.wrote = wrote;
+      await new Promise(function(done){ setTimeout(done, 1500); });
+      var warn = document.getElementById("bs-storage-warn");
+      out.warn = !!warn && !warn.hidden;
+      out.pct = fill ? parseInt(fill.style.width, 10) || 0 : 0;
+      var bytes = 0;
+      for(var i = 0; i < localStorage.length; i++){
+        var k = localStorage.key(i);
+        if(k && k.indexOf("quartet.") === 0) bytes += (k.length + (localStorage.getItem(k) || "").length) * 2;
+      }
+      out.sumMatch = !!text && text.textContent.indexOf((bytes / 1048576).toFixed(1) + " MB") === 0;
+
+      localStorage.removeItem(key);
+      await new Promise(function(done){ setTimeout(done, 1500); });
+      out.warnCleared = !!warn && warn.hidden;
+      out.widthAfter = fill ? parseInt(fill.style.width, 10) || 0 : 0;
+      App.backstage.close();
+      App.Files.remove(doc.id);
+      return out;
+    })()`);
+  } catch(e){
+    console.log("SMOKE_QUOTA_FAIL " + (e && e.stack ? e.stack : e));
+  }
+  console.log("SMOKE_QUOTA " + JSON.stringify(quota));
+
+  /* The asset protocol must serve the app and refuse every escape attempt. */
+  let containment = null;
+  try {
+    const status = async pathname => (await serveAsset(ROOT, "quartet://app" + pathname)).status;
+    containment = {
+      asset: await status("/js/theme-boot.js"),
+      encoded: await status("/%2e%2e/Quartet%20Office-evil/x"),
+      encodedBackslash: await status("/%2e%2e%5cQuartet%20Office-evil%5cx"),
+      plain: await status("/../Quartet%20Office-evil/x"),
+      missing: await status("/not-here.txt")
+    };
+  } catch(e){
+    console.log("SMOKE_CONTAIN_FAIL " + (e && e.stack ? e.stack : e));
+  }
+  console.log("SMOKE_CONTAIN " + JSON.stringify(containment));
+
+  /* The app window must not be navigable away from quartet://app. */
+  let guard = null;
+  try {
+    guard = await win.webContents.executeJavaScript(`(async function(){
+      var out = {};
+      var before = location.href;
+      try { location.href = "https://example.com/quartet-smoke"; } catch(e){}
+      await new Promise(function(done){ setTimeout(done, 800); });
+      out.stayed = location.href === before;
+      out.scheme = location.protocol;
+      out.ui = !!(document.querySelector(".app") && document.getElementById("view-docs"));
+      out.bridge = !!(window.desktop && window.desktop.isDesktop);
+      out.require = typeof require;
+      var list = await window.desktop.backups.list();
+      out.ipc = Array.isArray(list);
+      return out;
+    })()`);
+  } catch(e){
+    console.log("SMOKE_GUARD_FAIL " + (e && e.stack ? e.stack : e));
+  }
+  console.log("SMOKE_GUARD " + JSON.stringify(guard));
+
+  /* The policy must be live and clean: nothing the app does may be refused, an
+     inline script must be blocked, and `Function` must stay available for the
+     Sheets formula engine. */
+  let csp = null;
+  try {
+    csp = await win.webContents.executeJavaScript(`(async function(){
+      var out = {};
+      out.meta = !!document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+      out.before = (window.__cspViolations || []).slice();
+      var s = document.createElement("script");
+      s.textContent = "window.__inlineRan = true";
+      document.head.appendChild(s);
+      await new Promise(function(done){ setTimeout(done, 150); });
+      out.inlineBlocked = window.__inlineRan !== true;
+      out.after = (window.__cspViolations || []).slice();
+      out.evalWorks = (function(){ try { return Function("return 1")() === 1; } catch(e){ return false; } })();
+      return out;
+    })()`);
+  } catch(e){
+    console.log("SMOKE_CSP_FAIL " + (e && e.stack ? e.stack : e));
+  }
+  console.log("SMOKE_CSP " + JSON.stringify(csp));
+
+  /* The Sheets cards: import fidelity, undo for every write, validation and
+     the export XML. The probe lives in desktop/smoke-sheets.js. */
+  let sheetCards = null;
+  try {
+    const sheetProbe = require("./smoke-sheets");
+    sheetCards = await win.webContents.executeJavaScript(sheetProbe);
+  } catch(e){
+    console.log("SMOKE_SHEETS_FAIL " + (e && e.stack ? e.stack : e));
+  }
+  if(sheetCards && sheetCards.xlsxData){
+    try {
+      fs.writeFileSync(path.join(app.getPath("userData"), "__smoke-sheets.xlsx"),
+        Buffer.from(sheetCards.xlsxData, "base64"));
+    } catch(e){}
+    delete sheetCards.xlsxData;
+  }
+  console.log("SMOKE_SHEETS " + JSON.stringify(sheetCards));
+
+  /* Sheets at its maximum size: time a full 400 x 60 open (grid build plus
+     first paint) and one committed edit, and read a far row back. */
+  let sheetPerf = null;
+  try {
+    sheetPerf = await win.webContents.executeJavaScript(`(async function(){
+      var out = {};
+      var cells = {};
+      for(var r = 0; r < 400; r += 10){
+        cells["A" + (r + 1)] = "Row " + (r + 1);
+        cells["B" + (r + 1)] = String(r * 2);
+      }
+      cells.A400 = "Row 400";
+      var book = App.Files.create("sheet", "__smoke perf", { active: 0, rows: 400, cols: 60,
+        tabs: [{ name: "Perf", cells: cells, style: {}, charts: [], rules: [], merges: [], widths: {}, heights: {} }] });
+      var t0 = performance.now();
+      App.apps.sheets.open(book.id);
+      var t1 = performance.now();
+      out.openMs = Math.round((t1 - t0) * 10) / 10;
+      out.cells = document.querySelectorAll("#sheet tbody td").length;
+      var fx = document.getElementById("fx-input");
+      fx.value = "12345";
+      var t2 = performance.now();
+      fx.dispatchEvent(new Event("input", { bubbles: true }));
+      App.apps.sheets.commit();
+      var t3 = performance.now();
+      out.typeMs = Math.round((t3 - t2) * 10) / 10;
+      var wrap = document.querySelector(".sheet-wrap");
+      wrap.scrollTop = wrap.scrollHeight;
+      await new Promise(function(done){ setTimeout(done, 120); });
+      var last = document.querySelector('#sheet td[data-r="399"][data-c="0"]');
+      out.lastRow = last ? last.textContent : "";
+      out.scrollTop = wrap.scrollTop;
+      App.Files.remove(book.id);
+      return out;
+    })()`);
+  } catch(e){
+    console.log("SMOKE_PERF_FAIL " + (e && e.stack ? e.stack : e));
+  }
+  console.log("SMOKE_PERF " + JSON.stringify(sheetPerf));
+
+  /* Slides: layout overrides, tables, PPTX timing and grouped import. */
+  let slideCards = null;
+  try {
+    slideCards = await win.webContents.executeJavaScript(require("./smoke-slides"));
+  } catch(e){
+    console.log("SMOKE_SLIDES_FAIL " + (e && e.stack ? e.stack : e));
+  }
+  if(slideCards && slideCards.pptxData){
+    try {
+      fs.writeFileSync(path.join(app.getPath("userData"), "__smoke-slides.pptx"),
+        Buffer.from(slideCards.pptxData, "base64"));
+    } catch(e){}
+    delete slideCards.pptxData;
+  }
+  console.log("SMOKE_SLIDES " + JSON.stringify(slideCards));
+
+  /* Presenter view: the audience opens a second window and both follow the
+     same build state. The probe leaves the smoke deck on slide one. */
+  let presenter = null;
+  if(slideCards && slideCards.deckId){
+    try {
+      await win.webContents.executeJavaScript(`(function(){
+        var thumbs = document.querySelectorAll("#thumbs .thumb");
+        if(thumbs[0]) thumbs[0].click();
+        App.apps.slides.present();
+      })()`);
+      const pv = await waitForWindow("presenter", 5000);
+      if(pv){
+        if(pv.webContents.isLoading()) await new Promise(resolve => pv.webContents.once("did-finish-load", resolve));
+        await new Promise(resolve => setTimeout(resolve, 700));
+        const before = await pv.webContents.executeJavaScript(`(function(){
+          return {
+            title: (document.querySelector("#pv-current .pv-title") || {}).textContent || "",
+            next: (document.querySelector("#pv-next .pv-title") || {}).textContent || "",
+            notes: (document.getElementById("pv-notes") || {}).textContent || "",
+            timer: (document.getElementById("pv-timer") || {}).textContent || "",
+            counter: (document.getElementById("pv-counter") || {}).textContent || ""
+          };
+        })()`);
+        await pv.webContents.executeJavaScript(`document.getElementById("pv-next-btn").click()`);
+        await new Promise(resolve => setTimeout(resolve, 700));
+        const after = await pv.webContents.executeJavaScript(`(function(){
+          return {
+            title: (document.querySelector("#pv-current .pv-title") || {}).textContent || "",
+            notes: (document.getElementById("pv-notes") || {}).textContent || ""
+          };
+        })()`);
+        const audience = await win.webContents.executeJavaScript(`(function(){
+          return {
+            title: (document.getElementById("present-title") || {}).textContent || "",
+            slides: document.querySelectorAll("#present .slide").length,
+            on: document.getElementById("present").classList.contains("on")
+          };
+        })()`);
+        presenter = { before: before, after: after, audience: audience };
+        await win.webContents.executeJavaScript(`App.apps.slides.stopPresent()`);
+      }
+    } catch(e){
+      console.log("SMOKE_PRESENTER_FAIL " + (e && e.stack ? e.stack : e));
+    }
+  }
+  console.log("SMOKE_PRESENTER " + JSON.stringify(presenter));
+
+  /* PDF import: print a five-page fixture, point the picker at it, then let
+     the renderer's PDF-pages button turn it into five image slides. */
+  let pdfImport = null;
+  if(slideCards && slideCards.deckId){
+    let printWin = null;
+    const fixture = path.join(app.getPath("userData"), "__smoke-pages.pdf");
+    const fixtureHtml = path.join(app.getPath("userData"), "__smoke-pages.html");
+    const realDialog = dialog.showOpenDialog;
+    try {
+      const sections = [1, 2, 3, 4, 5].map(n =>
+        '<section><h1>Page ' + n + '</h1><p>Fixture page ' + n + '</p></section>').join("");
+      fs.writeFileSync(fixtureHtml,
+        '<!doctype html><meta charset="utf-8"><style>@page{size:A4;margin:0}' +
+        'body{margin:0}section{height:297mm;box-sizing:border-box;padding:24mm;' +
+        'page-break-after:always;font:16pt Arial}section:last-child{page-break-after:auto}' +
+        'h1{font-size:36pt;margin:0 0 8mm}</style>' + sections, "utf8");
+      printWin = new BrowserWindow({
+        show: false,
+        webPreferences: { offscreen: true, javascript: false, contextIsolation: true, nodeIntegration: false }
+      });
+      await printWin.loadFile(fixtureHtml);
+      const pdf = await printWin.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true });
+      fs.writeFileSync(fixture, pdf);
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [fixture] });
+      await win.webContents.executeJavaScript(`document.getElementById("slide-import-pdf").click()`);
+      let pages = 0;
+      for(let attempt = 0; attempt < 100 && pages !== 5; attempt++){
+        await new Promise(resolve => setTimeout(resolve, 200));
+        pages = await win.webContents.executeJavaScript(`(function(){
+          var id = App.apps.slides.active();
+          var data = id ? App.Files.get(id) : null;
+          return data && data.slides ? data.slides.length : 0;
+        })()`);
+      }
+      const info = await win.webContents.executeJavaScript(`(function(){
+        var id = App.apps.slides.active();
+        var data = id ? App.Files.get(id) : null;
+        var slides = data && data.slides ? data.slides : [];
+        return {
+          pages: slides.length,
+          name: (App.Files.meta(id) || {}).name || "",
+          fullBleed: slides.every(function(s){ return s.images && s.images.length === 1 &&
+            s.images[0].x === 0 && s.images[0].y === 0 && s.images[0].w === 100 && s.images[0].h === 100; }),
+          blank: slides.every(function(s){ return s.layout === "blank"; }),
+          pngs: slides.every(function(s){ return /^data:image\\/png;base64,/.test(s.images[0].src); })
+        };
+      })()`);
+      pdfImport = info;
+    } catch(e){
+      console.log("SMOKE_PDF_FAIL " + (e && e.stack ? e.stack : e));
+    } finally {
+      dialog.showOpenDialog = realDialog;
+      try { if(printWin && !printWin.isDestroyed()) printWin.destroy(); } catch(e){}
+      try { fs.unlinkSync(fixture); } catch(e){}
+      try { fs.unlinkSync(fixtureHtml); } catch(e){}
+    }
+  }
+  console.log("SMOKE_PDF " + JSON.stringify(pdfImport));
+
   const ok = result.app === "loaded" && result.desktop === true && result.store === true &&
     result.apps === "docs,photos,sheets,slides" &&
+    !!save && save.indicator.indexOf("Not saved") === 0 && save.failed === true &&
+    save.toastsFirst === 1 && save.toastsSecond === 1 && save.exportBytes > 1000 &&
+    save.retried === "Saved" && save.retrySaved === "three" &&
+    !!a11y && a11y.buttons > 0 && a11y.unnamed.length === 0 && a11y.themePressed === true &&
+    a11y.opened === true && a11y.labelled === true &&
+    a11y.trappedForward === true && a11y.trappedBack === true &&
+    a11y.closed === true && a11y.opener === true && a11y.restored === true &&
+    a11y.card === true && a11y.cardOpened === true &&
+    !!quota && quota.nav === true && /of 5 MB used/.test(quota.text) &&
+    quota.largest === true && quota.wrote === true && quota.sumMatch === true &&
+    quota.warn === true && quota.pct >= 80 && quota.warnCleared === true && quota.widthAfter < 80 &&
+    !!containment && containment.asset === 200 && containment.missing === 404 &&
+    containment.encoded === 403 && containment.encodedBackslash === 403 && containment.plain === 403 &&
+    !!guard && guard.stayed === true && guard.scheme === "quartet:" && guard.ui === true &&
+    guard.bridge === true && guard.require === "undefined" && guard.ipc === true &&
+    !!csp && csp.meta === true && Array.isArray(csp.before) && csp.before.length === 0 &&
+    csp.inlineBlocked === true && csp.after.length === csp.before.length + 1 &&
+    csp.evalWorks === true &&
     !!handoff && handoff.name === "__smoke sheet" && handoff.cell === "7" &&
     !!features && features.ruleFill === "rgb(255, 0, 0)" &&
     features.containsFill === "rgb(0, 255, 0)" &&
@@ -707,6 +1503,27 @@ async function runSmoke(win){
     features.masterAutoInk === "#f7f4ff" && features.masterAutoMuted !== "" &&
     features.masterFont === "serif" && features.masterTitle === "1.2" &&
     features.buildRows === 2 &&
+    !!slideCards && slideCards.titleBg === "#123456" && slideCards.titleScale === "1.2" &&
+    slideCards.contentBg === "#ffffff" && slideCards.contentScale === "1" &&
+    slideCards.savedLayout === "#123456" && slideCards.reopenedLayout === "#123456" &&
+    slideCards.savedTable === "Q1" && slideCards.tables === 1 &&
+    slideCards.headerFill === "rgb(196, 62, 28)" &&
+    slideCards.timing === true && slideCards.transition === true &&
+    slideCards.tableXml === true && slideCards.tableText === true &&
+    slideCards.titleBgXml === true && slideCards.xmlErrors === 0 &&
+    slideCards.importCount === 1 && slideCards.importImages === 3 &&
+    slideCards.importAccent === "#c43e1c" &&
+    slideCards.importBg === "#FFFDF8" && slideCards.importInk === "#241F35" &&
+    slideCards.importFont === "sans" && slideCards.importShapes === 2 &&
+    slideCards.importPos && Math.abs(slideCards.importPos.x - 12) < 2 &&
+    Math.abs(slideCards.importPos.y - 24.9) < 2 &&
+    !!presenter && presenter.before.title === "Opening" && presenter.before.next === "Closing" &&
+    presenter.before.notes === "Speaker note one" && /^\d\d:\d\d$/.test(presenter.before.timer) &&
+    presenter.after.title === "Closing" && presenter.after.notes === "Speaker note two" &&
+    presenter.audience.title === "Closing" && presenter.audience.slides === 1 &&
+    presenter.audience.on === true &&
+    !!pdfImport && pdfImport.pages === 5 && pdfImport.fullBleed === true &&
+    pdfImport.blank === true && pdfImport.pngs === true &&
     !!growth && growth.before === 480 && growth.after === 900 &&
     growth.undone === "1" && growth.redone === "42" &&
     growth.goneAfterRemove === 0 && growth.backAfterUndo === 1 &&
@@ -725,16 +1542,61 @@ async function runSmoke(win){
     v23.pptxImportedNumbers === true && v23.pptxImportedImages === 1 &&
     v23.xlsxStyles === true &&
     v23.xlsxStyledCell === true && v23.xlsxDateCell === true &&
+    !!docs && docs.linkSanitized === true && docs.linkStayed === true &&
+    docs.anchorStayed === true && docs.fileMessage === true && docs.openExternal === true &&
+    docs.imageInserted === true && docs.imageEdge <= 1600 &&
+    docs.imageStoredKb > 0 && docs.imageStoredKb < 650 &&
+    docs.meter === true && docs.docUnder === true &&
+    docs.rowsAdded === true && docs.colsAfter === 1 && docs.merged === true &&
+    docs.headerOff === true && docs.headerOn === true &&
+    docs.undoSteps >= 5 && docs.backToStart === true &&
+    docs.docxParts === true && docs.docxSect === true &&
+    docs.docxHeader === true && docs.docxFooter === true &&
+    docs.docxTable === true && docs.docxLists === true && docs.docxImages === true &&
+    docs.docxBytes > 1000 && docs.imported === true && docs.importHeading === true &&
+    docs.importBold === true && docs.importList === true && docs.importTable === true &&
+    docs.importImage === true && docs.wholeWord === true && docs.matchCase === true &&
+    docs.allResults >= 2 &&     docs.jumpFile === true && docs.jumpSelected === true &&
+    !!sheetCards && sheetCards.importReport && sheetCards.importReport.freeze === true &&
+    sheetCards.importReport.rules === 1 && sheetCards.importReport.charts === 1 &&
+    sheetCards.importRule === "rgb(255, 0, 0)" && sheetCards.importFrozen === true &&
+    String(sheetCards.importToast).indexOf("1 chart not supported") !== -1 &&
+    sheetCards.freezeOn === true && sheetCards.freezeUndo === false && sheetCards.freezeRedo === true &&
+    sheetCards.ruleOn === 1 && sheetCards.ruleUndo === 0 && sheetCards.ruleRedo === 1 &&
+    sheetCards.widthOn > 104 && sheetCards.widthUndo === 0 && sheetCards.widthRedo > 104 &&
+    sheetCards.heightOn > 0 && sheetCards.heightUndo === 0 && sheetCards.heightRedo > 0 &&
+    sheetCards.sortOn === "1" && sheetCards.sortUndo === "3" && sheetCards.sortRedo === "1" &&
+    sheetCards.nameOn === true && sheetCards.nameUndo === true && sheetCards.nameRedo === true &&
+    sheetCards.undoCleared === true &&
+    sheetCards.dropdown === true && sheetCards.listSet === true &&
+    sheetCards.listRejected === true && sheetCards.numberRejected === true &&
+    sheetCards.savedValidations === 2 && sheetCards.validationPersisted === true &&
+    sheetCards.listXml === true && sheetCards.numberXml === true &&
+    String(sheetCards.exportToast).indexOf("not exported") !== -1 &&
+    sheetCards.exportIntercepted === true && sheetCards.mergeXml === true &&
+    sheetCards.ruleXml === true && sheetCards.validationXml === true &&
+    !!sheetPerf && sheetPerf.cells === 24000 && sheetPerf.openMs < 300 &&
+    sheetPerf.typeMs < 50 && sheetPerf.lastRow === "Row 400" &&
     !!photos && photos.fabric === true && photos.opened === true &&
     photos.objects >= 2 && photos.adjusted === true && photos.png === true &&
     photos.bytes > 200 && photos.undo === true &&
     photos.twoX === true && photos.cropRatio === true && photos.ratioCleared === true &&
     photos.preset === true && photos.arrow === true && photos.badge === true &&
+    photos.curves === true && photos.levels === true && photos.curveBytes > 0 &&
     photos.redacted === true && photos.objects2 >= 5 &&
     photos.tabs2 === 2 && photos.tabButtons === 2 && photos.backToFirst === true &&
     photos.saved === true && photos.projects >= 1 && photos.reopened === true &&
     photos.reopenedSize === "64x48" && photos.reopenedObjects >= 5 &&
-    photos.stage > 200 && photos.inspector > 200;
+    photos.curvesRestored === true && photos.grouped === true &&
+    photos.resized === true && photos.resizeBack === true &&
+    photos.cropChanged === true && photos.cropBack === true &&
+    photos.groupedObjects === 1 && photos.blend === "multiply" &&
+    photos.mask === true && photos.savedGroup === true &&
+    photos.reopenedGroup === true && photos.reopenedMask === true &&
+    photos.stage > 200 && photos.inspector > 200 &&
+    !!retention && retention.needsPrune === true &&
+    retention.countAfterEleven === 11 && retention.pinned === true &&
+    retention.pinnedSafe === true && retention.pinnedStillThere === true;
   try { fs.unlinkSync(CONNECTOR_FILE); } catch(e){}
   app.exit(ok ? 0 : 1);
 }
@@ -761,7 +1623,19 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
     serve();
     buildMenu();
 
+    /* Quartet needs no camera, microphone, location, notifications or USB. A
+       pasted document therefore cannot ask for them either. The one exception
+       is writing an image to the clipboard from the Photos editor. */
+    const allowedPermissions = ["clipboard-sanitized-write"];
+    session.defaultSession.setPermissionRequestHandler((contents, permission, callback) => {
+      callback(allowedPermissions.indexOf(permission) !== -1);
+    });
+    session.defaultSession.setPermissionCheckHandler((contents, permission) => {
+      return allowedPermissions.indexOf(permission) !== -1;
+    });
+
     ipcMain.on("quartet:open-app", (event, payload) => {
+      if(!fromApp(event)) return;
       const data = payload || {};
       if(!APPS[data.app]) return;
       openApp(data.app, data.fileId || null);
@@ -772,7 +1646,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
     const backupDir = path.join(app.getPath("userData"), "backups");
     const validBackup = name => /^quartet-[0-9TZ:.\-]+\.json$/.test(String(name || "")) && String(name).indexOf("..") === -1;
 
-    ipcMain.handle("quartet:backup-save", (event, payload) => {
+    onCall("quartet:backup-save", (event, payload) => {
       try {
         fs.mkdirSync(backupDir, { recursive: true });
         const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -791,7 +1665,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       }
     });
 
-    ipcMain.handle("quartet:backup-list", () => {
+    onCall("quartet:backup-list", () => {
       try {
         return fs.readdirSync(backupDir).filter(validBackup).map(name => {
           const st = fs.statSync(path.join(backupDir, name));
@@ -800,14 +1674,16 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       } catch(e){ return []; }
     });
 
-    ipcMain.handle("quartet:backup-read", (event, name) => {
+    onCall("quartet:backup-read", (event, name) => {
       if(!validBackup(name)) throw new Error("Not a Quartet backup name.");
       return fs.readFileSync(path.join(backupDir, String(name)), "utf8");
     });
 
     /* Photo projects hold image data, so like the backups they live on disk.
-       The renderer edits in memory and writes a project here after each burst;
-       the newest ten are kept so the folder cannot grow without limit. */
+       The renderer edits in memory and writes a project here after each burst.
+       Ten unpinned projects are kept automatically; an eleventh is reported to
+       the renderer, which asks before anything is deleted. Pinned projects are
+       never pruned. */
     const photoDir = path.join(app.getPath("userData"), "photos");
     const validPhotoId = id => /^p[0-9a-z]{4,40}$/i.test(String(id || ""));
     const photoMetaFile = id => path.join(photoDir, id + ".meta");
@@ -821,11 +1697,12 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
             catch(e){ return null; }
           })
           .filter(Boolean)
-          .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+          .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) ||
+            (b.updatedAt || 0) - (a.updatedAt || 0));
       } catch(e){ return []; }
     }
 
-    ipcMain.handle("quartet:photo-save", (event, payload) => {
+    onCall("quartet:photo-save", (event, payload) => {
       const data = payload || {};
       const id = String(data.id || "");
       if(!validPhotoId(id)) return { ok: false, error: "bad photo id" };
@@ -834,32 +1711,54 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
         const project = data.project || {};
         const text = JSON.stringify(project);
         fs.writeFileSync(path.join(photoDir, id + ".json"), text, "utf8");
+        const previous = photoList().filter(item => item.id === id)[0] || {};
         fs.writeFileSync(photoMetaFile(id), JSON.stringify({
           id,
           name: String(project.name || "Photo"),
           w: project.w || 0,
           h: project.h || 0,
           bytes: text.length,
+          pinned: project.pinned === true || previous.pinned === true,
           updatedAt: project.savedAt || Date.now()
         }), "utf8");
-        photoList().slice(10).forEach(old => {
-          try { fs.unlinkSync(path.join(photoDir, old.id + ".json")); } catch(e){}
-          try { fs.unlinkSync(photoMetaFile(old.id)); } catch(e){}
-        });
-        return { ok: true, id };
+        const prune = photoList().filter(item => !item.pinned).slice(10)
+          .map(item => ({ id: item.id, name: item.name || "Photo" }));
+        return { ok: true, id, needsPrune: prune.length > 0, prune };
       } catch(e){
         return { ok: false, error: String((e && e.message) || e) };
       }
     });
 
-    ipcMain.handle("quartet:photo-list", () => photoList());
+    onCall("quartet:photo-list", () => photoList());
 
-    ipcMain.handle("quartet:photo-read", (event, id) => {
+    onCall("quartet:photo-prune", (event, ids) => {
+      const wanted = Array.isArray(ids) ? ids.map(String) : [];
+      const pinned = new Set(photoList().filter(item => item.pinned).map(item => item.id));
+      let removed = 0;
+      wanted.forEach(id => {
+        if(!validPhotoId(id) || pinned.has(id)) return;
+        try { fs.unlinkSync(path.join(photoDir, id + ".json")); removed++; } catch(e){}
+        try { fs.unlinkSync(photoMetaFile(id)); } catch(e){}
+      });
+      return { ok: true, removed };
+    });
+
+    onCall("quartet:photo-pin", (event, id, pinned) => {
+      if(!validPhotoId(id)) return { ok: false };
+      try {
+        const meta = JSON.parse(fs.readFileSync(photoMetaFile(id), "utf8"));
+        meta.pinned = pinned === true;
+        fs.writeFileSync(photoMetaFile(id), JSON.stringify(meta), "utf8");
+        return { ok: true, pinned: meta.pinned };
+      } catch(e){ return { ok: false }; }
+    });
+
+    onCall("quartet:photo-read", (event, id) => {
       if(!validPhotoId(id)) throw new Error("Not a photo project id.");
       return fs.readFileSync(path.join(photoDir, String(id) + ".json"), "utf8");
     });
 
-    ipcMain.handle("quartet:photo-remove", (event, id) => {
+    onCall("quartet:photo-remove", (event, id) => {
       if(!validPhotoId(id)) return { ok: false };
       try { fs.unlinkSync(path.join(photoDir, String(id) + ".json")); } catch(e){}
       try { fs.unlinkSync(photoMetaFile(id)); } catch(e){}
@@ -877,7 +1776,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
         'padding:0 0.5in;text-align:' + (align || "left") + ';">' + safe + '</div>';
     }
 
-    ipcMain.handle("quartet:pdf-save", async (event, payload) => {
+    onCall("quartet:pdf-save", async (event, payload) => {
       const data = payload && typeof payload === "object" ? payload : {};
       const html = String(data.html || "");
       if(!html) return { ok: false, error: "Nothing to print." };
@@ -967,7 +1866,29 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       return out;
     }
 
-    ipcMain.handle("quartet:xlsx-pick", async event => {
+    /* A link in a document asks for a browser, never a navigation of this
+       window. The renderer cannot name a file or a local path here. */
+    onCall("quartet:open-external", (event, url) => {
+      const target = String(url || "").trim();
+      if(!/^(https?:\/\/[^\s]+|mailto:[^\s]+)$/i.test(target)) return { ok: false, error: "Only web and email links can be opened." };
+      if(!smoke){
+        try { shell.openExternal(target); } catch(e){ return { ok: false, error: "The browser could not be opened." }; }
+      }
+      return { ok: true, opened: !smoke };
+    });
+
+    onCall("quartet:presenter-open", () => {
+      try { openPresenter(); return { ok: true }; }
+      catch(e){ return { ok: false, error: "The presenter window could not be opened." }; }
+    });
+
+    onCall("quartet:presenter-close", () => {
+      const win = windows.get("presenter");
+      if(win && !win.isDestroyed()) win.close();
+      return { ok: true };
+    });
+
+    onCall("quartet:xlsx-pick", async event => {
       const owner = BrowserWindow.fromWebContents(event.sender);
       const openOptions = {
         title: "Open a workbook",
@@ -999,7 +1920,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
     /* Same container helper as XLSX: expand the ZIP and hand the renderer the
        presentation and slide XML it parses, plus supported media as data URLs.
        Nothing outside the deck's own parts is read. */
-    ipcMain.handle("quartet:pptx-pick", async event => {
+    onCall("quartet:pptx-pick", async event => {
       const owner = BrowserWindow.fromWebContents(event.sender);
       const openOptions = {
         title: "Open a PowerPoint deck",
@@ -1017,7 +1938,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
         const entries = zipEntries(await fs.promises.readFile(file));
         const parts = {};
         Object.keys(entries).forEach(name => {
-          if(!/^ppt\/(presentation\.xml|slides\/slide\d+\.xml|slides\/_rels\/slide\d+\.xml\.rels|_rels\/presentation\.xml\.rels)$/i.test(name)) return;
+          if(!/^ppt\/(presentation\.xml|slides\/slide\d+\.xml|slides\/_rels\/slide\d+\.xml\.rels|slideMasters\/slideMaster\d+\.xml|slideMasters\/_rels\/slideMaster\d+\.xml\.rels|slideLayouts\/slideLayout\d+\.xml|theme\/[^/]+\.xml|_rels\/presentation\.xml\.rels)$/i.test(name)) return;
           if(entries[name].length < 12 * 1024 * 1024) parts[name] = entries[name].toString("utf8");
         });
         if(!parts["ppt/presentation.xml"]) return { ok: false, error: "That file is not a readable .pptx deck." };
@@ -1036,6 +1957,125 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
         return { ok: true, name: path.basename(file), parts, media };
       } catch(e){
         return { ok: false, error: "That file is not a readable .pptx deck." };
+      }
+    });
+
+    /* ------------------------------------------------------ PDF reading */
+    /* Chromium already ships a PDF renderer, so a hidden BrowserWindow can
+       print each page into an image without a runtime dependency. The file is
+       only read; the original is never modified. */
+    function pdfPageInfo(buffer){
+      const text = buffer.toString("latin1");
+      let count = (text.match(/\/Type\s*\/Page[^s]/g) || []).length;
+      if(!count){
+        const counts = [];
+        const re = /\/Count\s+(\d+)/g;
+        let match;
+        while((match = re.exec(text))) counts.push(parseInt(match[1], 10));
+        count = counts.length ? Math.max.apply(null, counts) : 1;
+      }
+      const box = /\/MediaBox\s*\[\s*([\d.+-]+)\s+([\d.+-]+)\s+([\d.+-]+)\s+([\d.+-]+)\s*\]/.exec(text);
+      let width = box ? Math.abs(Number(box[3]) - Number(box[1])) : 960;
+      let height = box ? Math.abs(Number(box[4]) - Number(box[2])) : 540;
+      if(!isFinite(width) || width < 20) width = 960;
+      if(!isFinite(height) || height < 20) height = 540;
+      return { count: Math.max(1, Math.min(40, count)), width: width, height: height };
+    }
+
+    onCall("quartet:pdf-import", async event => {
+      const owner = BrowserWindow.fromWebContents(event.sender);
+      const openOptions = {
+        title: "Import PDF pages as slides",
+        properties: ["openFile"],
+        filters: [{ name: "PDF", extensions: ["pdf"] }]
+      };
+      const picked = owner
+        ? await dialog.showOpenDialog(owner, openOptions)
+        : await dialog.showOpenDialog(openOptions);
+      if(picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
+      const file = picked.filePaths[0];
+      let viewer = null;
+      try {
+        const stat = await fs.promises.stat(file);
+        if(stat.size > 60 * 1024 * 1024) return { ok: false, error: "That PDF is larger than 60 MB." };
+        const info = pdfPageInfo(await fs.promises.readFile(file));
+        const pages = Math.min(info.count, 20);
+        const fit = Math.min(1280 / info.width, 1500 / info.height, 2.5);
+        const width = Math.max(480, Math.round(info.width * fit));
+        const height = Math.max(270, Math.round(info.height * fit));
+        viewer = new BrowserWindow({
+          show: false,
+          width: width,
+          height: height,
+          backgroundColor: "#ffffff",
+          webPreferences: {
+            plugins: true,
+            backgroundThrottling: false,
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true
+          }
+        });
+        viewer.setContentSize(width, height);
+        const out = [];
+        for(let page = 1; page <= pages; page++){
+          await viewer.loadFile(file, { hash: "toolbar=0&navpanes=0&view=fit&page=" + page });
+          await new Promise(resolve => setTimeout(resolve, page === 1 ? 900 : 450));
+          const shot = await viewer.webContents.capturePage({ x: 2, y: 2, width: width - 4, height: height - 4 });
+          const resized = shot.resize({ width: Math.min(1100, shot.getSize().width), quality: "good" });
+          out.push(resized.toDataURL());
+        }
+        return { ok: true, name: path.basename(file), pageCount: info.count, pages: out,
+          width: info.width, height: info.height };
+      } catch(e){
+        return { ok: false, error: "That PDF could not be rendered." };
+      } finally {
+        try { if(viewer && !viewer.isDestroyed()) viewer.destroy(); } catch(e){}
+      }
+    });
+
+    /* ------------------------------------------------------ DOCX reading */
+    /* The renderer cannot inflate a ZIP, so the shell expands the chosen Word
+       document and sends only its XML parts plus supported pictures. */
+    onCall("quartet:docx-pick", async event => {
+      const owner = BrowserWindow.fromWebContents(event.sender);
+      const openOptions = {
+        title: "Open a Word document",
+        properties: ["openFile"],
+        filters: [{ name: "Word document", extensions: ["docx"] }]
+      };
+      const picked = owner
+        ? await dialog.showOpenDialog(owner, openOptions)
+        : await dialog.showOpenDialog(openOptions);
+      if(picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
+      const file = picked.filePaths[0];
+      try {
+        const stat = await fs.promises.stat(file);
+        if(stat.size > 50 * 1024 * 1024) return { ok: false, error: "That document is larger than 50 MB." };
+        const entries = zipEntries(await fs.promises.readFile(file));
+        const parts = {};
+        Object.keys(entries).forEach(name => {
+          if(!/^word\/(document\.xml|styles\.xml|numbering\.xml|header\d*\.xml|footer\d*\.xml)$/i.test(name) &&
+             !/^word\/_rels\/document\.xml\.rels$/i.test(name)) return;
+          if(entries[name].length < 12 * 1024 * 1024) parts[name] = entries[name].toString("utf8");
+        });
+        if(!parts["word/document.xml"]) return { ok: false, error: "That file is not a readable .docx document." };
+        const media = {};
+        let budget = 40 * 1024 * 1024;
+        let skipped = 0;
+        Object.keys(entries).forEach(name => {
+          if(!/^word\/media\/[^/]+$/i.test(name)) return;
+          const ext = (name.split(".").pop() || "").toLowerCase();
+          if(["png", "jpg", "jpeg", "gif", "bmp", "svg"].indexOf(ext) === -1){ skipped++; return; }
+          const data = entries[name];
+          if(data.length > 8 * 1024 * 1024 || data.length > budget){ skipped++; return; }
+          budget -= data.length;
+          const mime = ext === "jpg" || ext === "jpeg" ? "jpeg" : ext;
+          media[name] = "data:image/" + mime + ";base64," + data.toString("base64");
+        });
+        return { ok: true, name: path.basename(file), parts, media, skipped };
+      } catch(e){
+        return { ok: false, error: "That file is not a readable .docx document." };
       }
     });
 
@@ -1058,7 +2098,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       } catch(e){ return []; }
     }
 
-    ipcMain.handle("quartet:version-save", (event, payload) => {
+    onCall("quartet:version-save", (event, payload) => {
       const data = payload && typeof payload === "object" ? payload : {};
       const id = String(data.id || "");
       if(!validFileId(id)) return { ok: false, error: "bad file id" };
@@ -1077,9 +2117,9 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       }
     });
 
-    ipcMain.handle("quartet:version-list", (event, id) => versionFiles(id));
+    onCall("quartet:version-list", (event, id) => versionFiles(id));
 
-    ipcMain.handle("quartet:version-read", (event, payload) => {
+    onCall("quartet:version-read", (event, payload) => {
       const data = payload && typeof payload === "object" ? payload : {};
       const id = String(data.id || "");
       const name = String(data.name || "");
@@ -1159,9 +2199,9 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       }
     }
 
-    ipcMain.handle("quartet:connector-read", () => discordPublic());
+    onCall("quartet:connector-read", () => discordPublic());
 
-    ipcMain.handle("quartet:connector-save", (event, payload) => {
+    onCall("quartet:connector-save", (event, payload) => {
       const data = payload && typeof payload === "object" ? payload : {};
       const mode = data.mode === "webhook" ? "webhook" : "bot";
       const all = readConnectors();
@@ -1193,7 +2233,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       return discordPublic();
     });
 
-    ipcMain.handle("quartet:connector-clear", () => {
+    onCall("quartet:connector-clear", () => {
       const all = readConnectors();
       delete all.discord;
       try { writeConnectors(all); }
@@ -1201,7 +2241,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       return { ok: true };
     });
 
-    ipcMain.handle("quartet:discord-verify", async () => {
+    onCall("quartet:discord-verify", async () => {
       const d = discordSaved();
       if(!d) return { ok: false, error: "No Discord credential saved." };
 
@@ -1219,7 +2259,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       return { ok: true, name: (res.body && res.body.username) || "bot", id: (res.body && res.body.id) || "" };
     });
 
-    ipcMain.handle("quartet:discord-guilds", async () => {
+    onCall("quartet:discord-guilds", async () => {
       const d = discordSaved();
       const token = d && d.mode === "bot" ? cleanToken(d.token) : "";
       if(!token) return { ok: false, error: "Save a bot token first." };
@@ -1228,7 +2268,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       return { ok: true, guilds: (res.body || []).map(g => ({ id: String(g.id), name: String(g.name) })) };
     });
 
-    ipcMain.handle("quartet:discord-channels", async (event, guildId) => {
+    onCall("quartet:discord-channels", async (event, guildId) => {
       const id = String(guildId || "");
       if(!/^\d{5,25}$/.test(id)) return { ok: false, error: "Pick a server first." };
       const d = discordSaved();
@@ -1243,7 +2283,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       return { ok: true, channels };
     });
 
-    ipcMain.handle("quartet:discord-send", async (event, payload) => {
+    onCall("quartet:discord-send", async (event, payload) => {
       const data = payload && typeof payload === "object" ? payload : {};
       const content = String(data.content || "").trim().slice(0, 1900);
       if(!content) return { ok: false, error: "Type a message first." };
@@ -1359,9 +2399,9 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       }
     }
 
-    ipcMain.handle("quartet:webhook-read", () => hookPublic());
+    onCall("quartet:webhook-read", () => hookPublic());
 
-    ipcMain.handle("quartet:webhook-save", (event, payload) => {
+    onCall("quartet:webhook-save", (event, payload) => {
       const data = payload && typeof payload === "object" ? payload : {};
       const all = readConnectors();
       const current = all.webhook && typeof all.webhook === "object" ? all.webhook : {};
@@ -1376,7 +2416,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       return hookPublic();
     });
 
-    ipcMain.handle("quartet:webhook-clear", () => {
+    onCall("quartet:webhook-clear", () => {
       const all = readConnectors();
       delete all.webhook;
       try { writeConnectors(all); }
@@ -1384,9 +2424,9 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       return { ok: true };
     });
 
-    ipcMain.handle("quartet:webhook-verify", () => hookPost("Quartet Office is connected."));
+    onCall("quartet:webhook-verify", () => hookPost("Quartet Office is connected."));
 
-    ipcMain.handle("quartet:webhook-send", (event, payload) => {
+    onCall("quartet:webhook-send", (event, payload) => {
       const data = payload && typeof payload === "object" ? payload : {};
       const content = String(data.content || "").trim();
       if(!content) return { ok: false, error: "Type a message first." };
@@ -1580,9 +2620,9 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       return headers.join("\r\n") + "\r\n\r\n" + wrapped(Buffer.from(body, "utf8").toString("base64"));
     }
 
-    ipcMain.handle("quartet:mail-read", () => mailPublic());
+    onCall("quartet:mail-read", () => mailPublic());
 
-    ipcMain.handle("quartet:mail-save", (event, payload) => {
+    onCall("quartet:mail-save", (event, payload) => {
       const data = payload && typeof payload === "object" ? payload : {};
       const all = readConnectors();
       const current = all.mail && typeof all.mail === "object" ? all.mail : {};
@@ -1606,7 +2646,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       return mailPublic();
     });
 
-    ipcMain.handle("quartet:mail-clear", () => {
+    onCall("quartet:mail-clear", () => {
       const all = readConnectors();
       delete all.mail;
       try { writeConnectors(all); }
@@ -1614,13 +2654,13 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       return { ok: true };
     });
 
-    ipcMain.handle("quartet:mail-verify", () => {
+    onCall("quartet:mail-verify", () => {
       const cfg = mailSaved();
       if(!cfg) return { ok: false, error: "No mail account saved." };
       return smtpSession(cfg, null);
     });
 
-    ipcMain.handle("quartet:mail-send", (event, payload) => {
+    onCall("quartet:mail-send", (event, payload) => {
       const data = payload && typeof payload === "object" ? payload : {};
       const cfg = mailSaved();
       if(!cfg) return { ok: false, error: "No mail account saved." };

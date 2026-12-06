@@ -8,12 +8,13 @@
   "main": "desktop/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/zip.test.js",
+    "test": "node --test \"test/*.test.js\"",
     "docs": "electron . --app=docs",
     "sheets": "electron . --app=sheets",
     "slides": "electron . --app=slides",
     "photos": "electron . --app=photos",
     "package": "node desktop/package-apps.js",
+    "installer": "node desktop/package-installers.js",
     "shortcuts": "powershell -NoProfile -ExecutionPolicy Bypass -File desktop/make-shortcuts.ps1"
   },
   "devDependencies": {

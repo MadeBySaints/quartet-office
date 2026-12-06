@@ -2,24 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quartet Office</title>
-<script>
-  /* Paint the right theme before the first frame. Stored value is JSON. */
-  (function(){
-    try {
-      var pref = JSON.parse(localStorage.getItem("quartet.theme") || '"system"');
-      var dark = pref === "dark" || (pref !== "light" &&
-        window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
-      document.documentElement.dataset.theme = dark ? "dark" : "light";
-      document.documentElement.dataset.themePref = pref;
-      document.documentElement.style.colorScheme = dark ? "dark" : "light";
-    } catch(e){
-      document.documentElement.dataset.theme = "light";
-      document.documentElement.dataset.themePref = "system";
-    }
-  })();
-</script>
+<script src="js/theme-boot.js"></script>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -56,6 +42,7 @@
           </div>
           <div class="home-actions">
             <button class="tb" id="docs-import">Import text</button>
+            <button class="tb" id="docs-import-docx" title="Import a Word .docx document">Import Word</button>
             <button class="tb primary" id="docs-new">+ New document</button>
           </div>
         </div>
@@ -138,6 +125,7 @@
             <button class="tb" id="doc-print" data-tab="view">Print</button>
 
             <span class="spacer"></span>
+            <span class="saved" id="doc-images" hidden>Images 0 KB</span>
             <span class="saved" id="doc-words">0 words</span>
             <span class="saved" id="doc-saved">Saved</span>
           </div>
@@ -145,12 +133,33 @@
         <div class="find-bar" id="doc-find" hidden>
           <input id="find-input" placeholder="Find in document" aria-label="Find">
           <input id="find-replace" placeholder="Replace with" aria-label="Replace with">
+          <label class="find-opt" title="Match case"><input type="checkbox" id="find-case"> Aa</label>
+          <label class="find-opt" title="Whole words only"><input type="checkbox" id="find-word"> Word</label>
+          <select id="find-scope" aria-label="Find scope" title="Search this document or every document">
+            <option value="doc">This document</option>
+            <option value="all">All documents</option>
+          </select>
           <button class="tb" id="find-prev" title="Previous match">↑</button>
           <button class="tb" id="find-next" title="Next match">↓</button>
           <span class="find-count" id="find-count">0</span>
           <button class="tb" id="find-one">Replace</button>
           <button class="tb" id="find-all">Replace all</button>
           <button class="tb back" id="find-close" title="Close find bar">✕</button>
+        </div>
+        <div class="find-results" id="find-results" hidden></div>
+        <div class="doc-table-tools" id="doc-table-tools" hidden role="toolbar" aria-label="Table tools">
+          <span class="dtt-label">Table</span>
+          <button class="tb" id="table-row-add" title="Add a row below">Row +</button>
+          <button class="tb" id="table-row-del" title="Delete this row">Row −</button>
+          <button class="tb" id="table-col-add" title="Add a column to the right">Col +</button>
+          <button class="tb" id="table-col-del" title="Delete this column">Col −</button>
+          <button class="tb" id="table-merge" title="Merge the selected cells">Merge</button>
+          <button class="tb" id="table-split" title="Split a merged cell">Split</button>
+          <button class="tb" id="table-header" title="Toggle the header row">Header</button>
+          <button class="tb" id="table-width" title="Set this column's width">Width</button>
+          <button class="tb" id="table-undo" title="Undo the last table change">↶</button>
+          <button class="tb" id="table-redo" title="Redo the last table change">↷</button>
+          <button class="tb back" id="table-close" title="Close table tools">✕</button>
         </div>
         <div class="doc-wrap">
           <article class="page">
@@ -220,6 +229,7 @@
             <button class="tb" id="sheet-names" title="Name the selected range so formulas can use it">Names</button>
             <button class="tb" id="sheet-plain" title="Clear the selection's formatting" data-tab="home">Clear format</button>
             <button class="tb" id="sheet-cond" title="Colour cells that match a rule" data-tab="home">Conditional</button>
+            <button class="tb" id="sheet-validation" title="Restrict what a cell can contain" data-tab="home">Validation</button>
             <span data-tab="home" class="sep"></span>
             <button class="tb" id="sheet-grow-rows" title="Add ten more rows" data-tab="home">+10 rows</button>
             <button class="tb" id="sheet-grow-cols" title="Add another column" data-tab="home">+ column</button>
@@ -349,8 +359,11 @@
             <span data-tab="insert" class="sep"></span>
             <button class="tb" id="slide-image" title="Place an image on this slide" data-tab="insert">Image</button>
             <button class="tb" id="slide-img-del" hidden title="Remove the chart from this slide" data-tab="insert">Remove chart</button>
+            <button class="tb" id="slide-table" title="Insert a 3 × 3 table" data-tab="insert">Table</button>
             <button class="tb" id="slide-from-chart" title="Add a slide with a chart from Sheets" data-tab="insert">Chart from Sheets</button>
             <button class="tb" id="slides-import-pptx" title="Open a .pptx and turn it into an editable deck" data-tab="insert">Import PPTX</button>
+            <button class="tb" id="slide-import-pdf" title="Turn every PDF page into an image slide" data-tab="insert">PDF pages</button>
+            <button class="tb" id="slide-import-images" title="Turn images into image slides" data-tab="insert">Images</button>
 
             <span data-tab="view" class="sep"></span>
             <button class="tb" id="slide-sorter" data-tab="view">Sorter</button>
@@ -377,6 +390,7 @@
 
             <span class="spacer"></span>
             <span class="saved" id="slide-count">1 slide</span>
+            <span class="saved" id="slide-saved">Saved</span>
             <button class="tb primary" id="slide-present">Present</button>
           </div>
         </div>
@@ -385,14 +399,33 @@
           <div class="stage">
             <div class="slide">
               <div class="slide-images" id="slide-images"></div>
+              <div class="slide-tables" id="slide-tables"></div>
               <div id="slide-title" contenteditable="true" spellcheck="true"></div>
               <img id="slide-img" class="slide-img" alt="" hidden>
               <div id="slide-body" contenteditable="true" spellcheck="true"></div>
               <div class="slide-number" id="slide-number" hidden></div>
             </div>
+            <div class="master-panel table-panel" id="table-panel" hidden>
+              <div class="master-row">
+                <strong>Table</strong>
+                <label>Rows <input type="number" id="table-rows" min="1" max="10" step="1" value="3"></label>
+                <label>Columns <input type="number" id="table-cols" min="1" max="8" step="1" value="3"></label>
+                <label class="master-check"><input type="checkbox" id="table-header" checked> Header row</label>
+                <span class="spacer"></span>
+                <button class="tb" id="table-delete" type="button">Delete</button>
+                <button class="tb" id="table-close" type="button">Done</button>
+              </div>
+            </div>
             <div class="master-panel" id="master-panel" hidden>
               <div class="master-row">
                 <strong>Master</strong>
+                <select class="tb-sel" id="master-scope" title="Apply this override to all slides or one layout">
+                  <option value="">All slides</option>
+                  <option value="content">Title and content</option>
+                  <option value="title">Title slide</option>
+                  <option value="section">Section</option>
+                  <option value="blank">Blank</option>
+                </select>
                 <label class="master-check"><input type="checkbox" id="master-bg-on"> Background</label>
                 <input type="color" id="master-bg" value="#fffdf8" disabled title="Master background">
                 <label class="master-check"><input type="checkbox" id="master-ink-on"> Text</label>
@@ -607,6 +640,8 @@
           <button class="tb" id="photo-open" title="Open an image in a new tab">Open photo</button>
           <button class="tb" id="photo-new" title="Start a blank canvas">New</button>
           <button class="tb" id="photo-recent" title="Reopen a photo saved on this machine">Recent</button>
+          <button class="tb" id="photo-batch" title="Export several open photos or saved projects">Batch</button>
+          <button class="tb" id="photo-import-project" title="Import a Quartet photo project">Import</button>
           <span class="photo-name" id="photo-name">No photo open</span>
           <span class="spacer"></span>
           <span class="photo-saved" id="photo-saved">Nothing open</span>
@@ -662,6 +697,7 @@
               <span class="photo-crop-size" id="photo-crop-size">0 × 0 px</span>
               <button class="tb primary" id="photo-crop-apply">Apply crop</button>
               <button class="tb" id="photo-crop-cancel">Cancel</button>
+              <button class="tb" id="photo-crop-readjust" title="Restore the photo before the last crop">Re-adjust crop</button>
             </div>
           </div>
 
@@ -679,6 +715,11 @@
                   <button class="tb" id="photo-rotate-l" title="Turn the whole canvas a quarter left">⟲ Canvas</button>
                   <button class="tb" id="photo-rotate-r" title="Turn the whole canvas a quarter right">⟳ Canvas</button>
                   <button class="tb" id="photo-flatten" title="Bake every layer into one image">Flatten</button>
+                </div>
+                <div class="pp-btns" style="margin-top:6px">
+                  <button class="tb" id="photo-group" title="Group the selected layers">Group</button>
+                  <button class="tb" id="photo-ungroup" title="Release the selected group">Ungroup</button>
+                  <button class="tb" id="photo-mask" title="Mask the selected layer with a circle">Mask</button>
                 </div>
               </section>
 
@@ -698,6 +739,16 @@
                   <button class="tb" id="photo-vignette" title="Add a vignette layer over the canvas">Vignette</button>
                   <button class="tb" id="photo-reset-adj" title="Clear every adjustment on this layer">Reset</button>
                 </div>
+                <h4>Curves</h4>
+                <div class="pp-row"><label for="photo-curve-channel">Channel</label><select id="photo-curve-channel"><option value="rgb">RGB</option><option value="r">Red</option><option value="g">Green</option><option value="b">Blue</option></select></div>
+                <div class="pp-btns">
+                  <button class="tb" id="photo-curve-s" title="Apply an S-curve to the selected channel">S-curve</button>
+                  <button class="tb" id="photo-curve-reset" title="Clear curves and levels">Reset curves</button>
+                </div>
+                <h4>Levels</h4>
+                <div class="pp-row"><label for="photo-level-black">Black</label><input type="range" id="photo-level-black" min="0" max="254" value="0"><output id="photo-level-black-v">0</output></div>
+                <div class="pp-row"><label for="photo-level-white">White</label><input type="range" id="photo-level-white" min="1" max="255" value="255"><output id="photo-level-white-v">255</output></div>
+                <div class="pp-row"><label for="photo-level-gamma">Gamma</label><input type="range" id="photo-level-gamma" min="20" max="400" value="100"><output id="photo-level-gamma-v">1.00</output></div>
               </section>
 
               <section class="pp-sec" id="pp-tool-filters" hidden>
@@ -777,6 +828,7 @@
               <section class="pp-sec">
                 <h3>Layer opacity</h3>
                 <div class="pp-row"><label for="photo-opacity">Opacity</label><input type="range" id="photo-opacity" min="0" max="100" value="100"><output id="photo-opacity-v">100</output></div>
+                <div class="pp-row"><label for="photo-blend">Blend</label><select id="photo-blend"><option value="source-over">Normal</option><option value="multiply">Multiply</option><option value="screen">Screen</option><option value="overlay">Overlay</option><option value="darken">Darken</option><option value="lighten">Lighten</option></select></div>
               </section>
 
               <section class="pp-sec">
@@ -787,6 +839,8 @@
               <section class="pp-sec">
                 <h3>Canvas</h3>
                 <p class="pp-hint" id="photo-size">No canvas</p>
+                <div class="pp-row"><label for="photo-canvas-w">Width</label><input type="number" id="photo-canvas-w" min="1" max="12000" step="1"><span>×</span><input type="number" id="photo-canvas-h" min="1" max="12000" step="1"></div>
+                <div class="pp-btns"><button class="tb" id="photo-canvas-apply">Resize</button><button class="tb" id="photo-canvas-revert" title="Restore the size before the last resize">Re-adjust size</button></div>
                 <div class="pp-row"><label for="photo-bg">Background</label><input type="color" id="photo-bg" value="#ffffff"></div>
                 <div class="pp-btns"><button class="tb" id="photo-transparent">Transparent</button></div>
               </section>
@@ -804,6 +858,7 @@
           </aside>
         </div>
         <input type="file" id="photo-file" accept="image/*" hidden>
+        <input type="file" id="photo-project-file" accept=".json,application/json" hidden>
       </div>
     </section>
   </main>
@@ -812,6 +867,7 @@
 <div class="present" id="present">
   <div class="slide">
     <div class="slide-images" id="present-images"></div>
+    <div class="slide-tables" id="present-tables"></div>
     <div id="present-title"></div>
     <img id="present-img" class="slide-img" alt="" hidden>
     <div id="present-body"></div>
@@ -872,8 +928,11 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="js/migrate.js"></script>
 <script src="js/shared.js"></script>
+<script src="js/formula.js"></script>
 <script src="js/zip.js"></script>
+<script src="js/docx.js"></script>
 <script src="js/pptx.js"></script>
 <script src="js/home.js"></script>
 <script src="js/charts.js"></script>

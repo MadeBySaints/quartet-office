@@ -3,12 +3,15 @@
 How the suite works and why. Paths are in `index.md`; rules and commands in
 `AGENTS.md`.
 
-Last verified: 2026-12-05 · v2.4.1 · undo/redo, growable sheets with merges,
-number formats, named ranges and styled XLSX import/export, DOCX/PPTX/PDF export,
-PPTX import, a deck master and per-element builds, per-file version history,
-search across every file, the Fabric.js Photos editor with tabs, saved projects
-and annotation, and BYOC connectors (Discord, Slack/Teams/generic webhooks and
-SMTP email) in place.
+Last verified: 2026-12-06 · v2.4.1 · a navigation-guarded, sandboxed shell with
+a CSP and sender-checked IPC, undo/redo, growable sheets with merges,
+number formats, named ranges and styled XLSX import/export, DOCX import and
+DOCX/PPTX/PDF export, Docs safe links/image budget/table tools/find options,
+PPTX import with themes/layouts/group transforms, a per-layout deck master,
+editable slide tables, a presenter window, PDF/image slides, per-element builds
+and PPTX timing, per-file version history, search across every file, the
+Fabric.js Photos editor with tabs, saved projects and annotation, and BYOC
+connectors (Discord, Slack/Teams/generic webhooks and SMTP email) in place.
 
 ## 1. Runtime architecture
 
@@ -36,10 +39,35 @@ Renderer: index.html + styles.css + js/*.js  (window.App namespace)
 - **Why a custom protocol:** `file://` gets no `localStorage`, and the suite is
   entirely localStorage-backed. `quartet://app/index.html` is registered as
   standard/secure, so storage, fetch and relative URLs behave like a real origin.
-  The handler refuses any path that resolves outside the app root (403).
-- **Renderer isolation.** `contextIsolation: true`, `nodeIntegration: false`; the
-  page can only call the three preload members. External links open in the system
-  browser, never inside the app.
+  `desktop/asset-path.js` (`serveAsset`) answers every request: it refuses a
+  raw or decoded `..` segment and anything that resolves outside the root with
+  403, then reads the file with its MIME type. It is the same function `npm
+  test` and `--smoke` exercise, so the guard cannot drift from the handler.
+- **Renderer isolation.** `contextIsolation: true`, `nodeIntegration: false`,
+  `sandbox: true`; the page can only call the preload members. External links
+  open in the system browser, never inside the app: `will-navigate` and
+  `will-redirect` cancel every main-frame target that is not `quartet://app/`,
+  and permission requests are denied except the clipboard write Photos uses.
+  Handlers that touch files or credentials go through `onCall`, which refuses a
+  sender frame that is not the app's own top frame.
+- **CSP.** `index.html` carries `default-src 'none'; script-src 'self'
+  'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;
+  font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none';
+  form-action 'none'`. There is no inline script and no `fetch()` in the
+  renderer: the theme bootstrap lives in `js/theme-boot.js`, and Photos converts
+  its export data URL to a Blob with `atob`. `'unsafe-eval'` is there for the
+  Sheets formula engine, which compiles a character-validated expression with
+  `Function` — the CSP alternative is a full formula parser. The PDF print
+  window is a separate local file, so the app CSP does not constrain it.
+  `js/theme-boot.js` installs a `securitypolicyviolation` collector into
+  `window.__cspViolations`; `--smoke` asserts it is empty before injecting one
+  deliberate inline script to prove the policy is actually enforced.
+- **Keyboard baseline.** Glyph-only buttons get an `aria-label` copied from
+  their `title` by `labelIconButtons()`; theme buttons carry `aria-pressed`.
+  `modal()` keeps Tab inside the dialog, closes on Escape and returns focus to
+  the element that opened it. File cards are `role="button"` with `tabindex="0"`
+  and open on Enter or Space. `--smoke` checks all of those, including a modal's
+  focus trap in both directions.
 - **Titles.** The page's `<title>` wins over `BrowserWindow`'s `title`, so the
   shell sets a sensible initial title and `js/shared.js`/each app sets
   `document.title` when a file opens (`"<file> · Quartet Docs"`).
@@ -85,8 +113,8 @@ label and colour. Payloads:
 }
 ```
 `page` is optional: documents saved before 2.2 open with normal margins and no
-header/footer. It affects the on-screen padding and the PDF/print header and
-footer, never the stored HTML.
+header/footer. It affects the on-screen padding, the PDF/print header and footer,
+and the `.docx` page size, margins, header and footer, never the stored HTML.
 
 **Workbook** (`kind: "sheet"`)
 ```js
@@ -103,6 +131,8 @@ footer, never the stored HTML.
     style: { A1: { b: 1 }, B2: { f: "money" }, C3: { bg: "#fff2a8", bd: "out" } },
     charts: [{ id: "c…", type: "stacked", range: "A1:B9", title: "Sheet1 · A1:B9" }],
     rules: [{ type: "gt", a: 100, color: "#ffd166", r1: 1, c1: 2, r2: 20, c2: 2 }],
+    validations: [{ type: "list", list: ["Draft", "Final"], r1: 0, c1: 3, r2: 20, c2: 3, message: "" }],
+    // validations: list {list}, number/date {min,max}, text {max}; first match wins
     merges: [{ r1: 0, c1: 0, r2: 1, c2: 2 }],   // anchor is r1/c1
     widths: { 0: 160 },                          // column index → px
     heights: { 0: 44 }                           // row index → px (min 30)
@@ -186,6 +216,13 @@ unread.
 - Each editor keeps an in-memory copy and calls `files.save(id, payload, name)`
   through a ~500 ms debounce; saving rewrites only that file's entry plus the
   index, never the other documents.
+- **A save can fail, and says so.** `store.set()` returns `false` when
+  localStorage refuses the write (quota), and `Files.save()` only counts a save
+  when both the payload and the index write landed. The editors pass that
+  boolean to `flash(savedEl, ok)`; on failure the indicator stays on "Not saved
+  — storage full" (no "Saved" flash), its tooltip names Export and Back up, and
+  clicking it retries. The warning toast is once-only until a later write
+  succeeds, which is what re-arms it.
 - `quartet.open.doc/.sheet/.deck` remembers the last opened file per app so a
   fresh window reopens it.
 - `files.create` generates the id (`f` + time + random), writes the index entry
@@ -230,6 +267,12 @@ and reloads, so every window reopens the last file with the old content. These
 are per-file snapshots, not a second full backup: the credential is never in
 them, and the throttle is what keeps a typing burst from filling the folder.
 
+**The quota is visible.** File → Storage in the backstage reads the same
+`storageBytes()` total the save-failure path uses (every `quartet.*` key), lists
+the five largest files, and shows a red meter with a warning at 80%. It polls
+while the pane is open, so deleting a file in another window updates the number
+without a reload. Its Export and Back up buttons sit in the same pane.
+
 **Automatic backups.** Once a day (checked 2.5 s after launch) the renderer
 serialises the whole profile with `collectBackup()` and sends it through
 `window.desktop.backups.save`; `desktop/main.js` writes
@@ -240,6 +283,18 @@ the same confirmation path as a downloaded backup; the pane also shows how much
 of the quota is in use.
 
 ## 5. Packaging pipeline
+
+Two targets share one app bundle. `npm run package` → `desktop/package-apps.js`
+builds portables; `npm run installer` → `desktop/package-installers.js` builds
+per-user NSIS setups into `dist/installers/<key>/`. The installer target is
+assisted (`oneClick: false`, `perMachine: false`), so it needs no elevation and
+lets the user pick a folder. It creates a "Quartet Office" Start Menu group and
+an uninstaller, deliberately keeps `%APPDATA%\Quartet Office` on uninstall, and
+registers only the app's native format: `.docx` for Docs, `.xlsx` for Sheets,
+`.pptx` for Slides; Office and Photos register none. Windows 10+ still asks the
+user to confirm the default handler the first time. Until a signing certificate
+is configured, SmartScreen shows "Windows protected your PC" for both the setup
+and the portable exe; that is expected, not a build failure.
 
 `npm run package` → `desktop/package-apps.js` → for each key `office|docs|sheets|slides|photos`:
 
@@ -317,18 +372,26 @@ in v7; `restore()` handles both shapes and re-fits the view. Crop is a DOM
 overlay, not a Fabric object, so it can never leak into a snapshot or an export.
 
 **Saved projects.** `saveProject()` sends `{version, name, w, h, bg, source,
-canvas, savedAt}` through `window.desktop.photos.save`; the shell writes
-`<userData>\photos\<id>.json` plus a `.meta` (name, pixels, date), prunes to the
-newest ten and validates the id. Blob image sources are written as the
-`@source` sentinel and restored from `source`, so the bitmap is stored once.
+canvas, preCrop, preResize, savedAt}` through `window.desktop.photos.save`; the
+shell writes `<userData>\photos\<id>.json` plus a `.meta` (name, pixels, date,
+pinned) and validates the id. Blob image sources are written as the `@source`
+sentinel and restored from `source`, so the bitmap is stored once. Ten unpinned
+projects are kept automatically; an eleventh save returns `needsPrune` instead of
+deleting anything and the renderer asks before calling `photo-prune`. A pinned
+project is never in that candidate list. Recent can pin, open, delete or export
+a project as JSON; Import restores a project JSON with its layers.
 “Recent” reads the metas; the empty stage offers the last project from
 `quartet.photo.last`. Nothing enters `App.files` or localStorage.
 
-**Tone.** Each image carries `photoTone = { look, manual }` and `filtersFor()`
+**Tone.** Each image carries `photoTone = { look, manual, curves, levels }` and `filtersFor()`
 builds one ordered stack from the preset plus the sliders, so a preset never
 wipes manual tuning and repeated edits cannot compound. Manual filters:
 brightness, contrast, saturation, hue, temperature/tint (BlendColor), vibrance,
-sharpen (Convolute) and blur. “Auto” measures a 48 px sample and sets brightness
+sharpen (Convolute) and blur. Curves and levels use `QuartetCurves`, a custom
+Fabric filter with a 256-entry LUT per channel; an S-curve can target RGB, red,
+green or blue, and levels set black point, white point and gamma before the LUT.
+The photo editor uses Fabric's 2D filter backend because the WebGL path cannot
+compile an unknown filter. “Auto” measures a 48 px sample and sets brightness
 and contrast from mean and deviation; Vignette is a gradient Rect layer. Fabric
 only serialises known properties, so `PHOTO_PROPS` is patched into each class's
 `toObject` — that is what lets tone, names, locks and original size survive
@@ -339,7 +402,9 @@ built in a throwaway `StaticCanvas`.
 **Crop and transforms.** The crop overlay has corner handles, rule-of-thirds
 guides, a pixel readout and an aspect selector (Free, Original, 1:1, 4:5, 3:2,
 16:9, 9:16); the ratio is enforced while dragging. `applyCrop()` shifts every
-object and resizes the artboard. Rotate ⟲/⟳ turns the whole canvas (each object
+object and resizes the artboard; the tab keeps `preCrop` (and `preResize` for a
+canvas resize), so **Re-adjust crop** / **Re-adjust size** can restore the
+earlier state even after saving and reopening. Rotate ⟲/⟳ turns the whole canvas (each object
 rotates about the artboard centre and `docW`/`docH` swap), Flip mirrors the
 selected layer, and Straighten rotates the base photo and cover-scales it so no
 corner shows.
@@ -352,9 +417,12 @@ canvas and feeds text, brush, shape or annotation colour.
 
 **Layers.** The panel reverses `canvas.getObjects()` (top row = top layer) and
 exposes visibility, selection, lock, forward/backward, delete and double-click
-rename. Duplicate clones the layer; Flatten bakes the visible canvas into one
-image. Fabric has no per-layer blend mode, so the panel does not pretend to
-offer one.
+rename. Group/Ungroup use a real `fabric.Group`; Blend writes
+`globalCompositeOperation` (multiply, screen, overlay, darken, lighten); Mask
+sets a circular `clipPath` on the selected layer without flattening. All four
+survive save/reopen because they are ordinary Fabric properties. Duplicate clones
+the layer; Flatten asks before baking the visible canvas into one image and
+discarding the layer stack.
 
 **Navigation and keys.** V/C/A/P/T/R/E/N/B/I pick tools, `[`/`]` size the brush,
 arrows nudge (Shift ×10), Ctrl+D duplicates, Ctrl+0 fits, Delete removes, `\`
@@ -371,6 +439,31 @@ clipboard; To Docs/To Slides send the native-size PNG through
 `App.Bridge.photoToDoc`/`photoToSlide` — a `<figure>` in Docs, a slide `img` in
 Slides, the same shapes charts use.
 
+**Batch export.** Batch opens one modal with every open tab and saved project;
+choose any number, one format and one size. `runBatch()` opens a saved project,
+exports it, closes that temporary tab, and repeats, showing progress and a final
+per-file success/failure summary. A file is downloaded only after its data URL
+was produced, so a failure cannot leave a partial image behind.
+
+**Destructive operations (the audit).** Crop (`applyCrop`), canvas resize
+(`resizeCanvas`), rotate canvas (`rotateDoc`) and straighten (`straighten`)
+change geometry and are undoable from the per-tab history; crop and resize also
+keep a pre-edit snapshot in the project. Flatten (`flatten`) and Redact
+(`redactRegion`) bake pixels and discard layer/editability information: Flatten
+warns with the layer count first, Redact adds a pixelated patch layer (the
+original pixels remain underneath until you flatten). Revert to original
+(`revertPhoto`) replaces the whole edit stack. Export and To Docs/Slides always
+flatten a copy and never change the open project. Undo is in memory, not in the
+project file, so a reopened project starts a fresh history.
+
+**24 MP performance.** A 24 MP source is capped to a 4096 px proxy
+(`MAX_DIM`), so the editing canvas stays near 11 MP; `native` export renders at
+the original dimensions (a 6000 × 4000 source exports as 6000 × 4000). Measured
+on this machine with `QUARTET_PHOTO_PERF=1` + `--smoke`: open 10.1 ms, programmatic
+brush stroke 49.1 ms, native JPEG export 281.2 ms (219,831 bytes), proxy
+4096 × 2731, exported image 6000 × 4000. These are smoke measurements, not a
+guarantee for every GPU.
+
 ## 7. Chrome: theme, ribbon tabs, commands
 
 **Theme.** Two token blocks in `styles.css` — `:root[data-theme="light"]` and
@@ -381,9 +474,10 @@ resolves `system` through `prefers-color-scheme`, re-resolves when Windows
 changes, and syncs every theme-switch control. Both the sync and the delegated
 click handler query `button[data-theme-pref]` rather than the bare attribute,
 because `<html>` carries `data-theme-pref` too — a bare selector would make
-every click in the window count as a theme change. A tiny inline script in
-`index.html` sets the attribute *before* the stylesheet paints, so no window
-ever flashes the wrong theme. Charts keep a white plot area in both themes (the
+every click in the window count as a theme change. `js/theme-boot.js`, loaded
+before the stylesheet, sets the attribute *before* first paint, so no window
+ever flashes the wrong theme; it is a file rather than an inline script so the
+CSP can forbid inline code. Charts keep a white plot area in both themes (the
 Excel convention); their card follows the theme.
 
 **Ribbon tabs.** Every `.ribbon` has a `.ribbon-tabs` strip (`data-rtab`) and a
@@ -413,30 +507,97 @@ twice. Esc or Close returns to the document.
 
 **Feature notes.** Docs find & replace walks the text nodes under `#doc-body`
 (so markup survives), selects matches with the Selection API, and rewrites
-`nodeValue` on replace — then saves. Sheets sort reorders the selected rows by
-the first column (numbers before text, blanks last) and carries each row's
-formatting with its values. Freeze stores `book.freeze` in the workbook and
-`table.sheet.frozen` pins row 1 under the sticky header.
+`nodeValue` on replace — then saves. Match case and whole word change the scan;
+scope **All documents** reads each `kind:"doc"` payload, lists file + snippet in
+`#find-results`, and clicking a result opens that file and selects the first hit.
+Sheets sort reorders the selected rows by the first column (numbers before text,
+blanks last) and carries each row's formatting with its values. Freeze stores
+`book.freeze` in the workbook and `table.sheet.frozen` pins row 1 under the sticky
+header.
+
+**Docs links, pictures and tables.** A click inside `#doc-body` is intercepted:
+`#anchor` scrolls, `quartet://app/` stays in the app, and http(s)/mailto go
+through `quartet:open-external` (sender checked; the renderer never gets a path).
+Pasted/imported HTML is sanitised, so a `javascript:` href is removed. Pictures
+are fitted on insert: long edge ≤ 1600 px, stored JPEG ≤ 650 KB at falling
+quality, document budget 3 MB; transparent sources stay PNG. Pictures from Word
+import go through the same fit. The table toolbar appears when the selection is
+inside a table and offers row/column add/delete, merge/split, header toggle and
+width; it keeps its own 20-step HTML snapshot undo so a table edit does not rely
+on the browser's contenteditable undo.
+
+**DOCX is written and read locally.** `docxParts()` assembles the OOXML parts and
+`docxBlob()` returns the bytes; the writer emits A4 page setup and margins, a
+header/footer part, real numbering for lists, table borders/fills/header row/
+`gridSpan`, and image extents. `quartet:docx-pick` expands a chosen `.docx` in the
+main process and sends only XML parts plus supported media; `js/docx.js` maps the
+body to editable HTML (headings, runs, lists, tables, pictures, safe links) and
+counts unsupported objects. It is structural, not a Word clone — masters, themes,
+floating shapes and fields are dropped, and the UI says so.
 
 **Conditional formatting.** Rules live on `tab.rules` with a rectangle, a type
 (`gt`, `lt`, `between`, `contains`) and a fill colour. `paintCell` evaluates them
 against the cell's number (formula results included) or text and writes inline
 background/text colours, choosing readable text from the fill's luminance. The
 Conditional dialog applies a rule to the current selection and can clear all
-rules on the sheet.
+rules on the sheet. XLSX import maps a frozen pane, `cellIs` greater/less/between
+rules and `containsText` rules (with the dxf fill) onto the same shapes; a chart
+part is counted and named as unsupported in the import summary. Export writes
+merges, the rules (as `conditionalFormatting` plus a `dxfs` registry) and data
+validations, and names any chart it could not carry in the toast.
+
+**Data validation.** `tab.validations` holds rectangles with a type: `list`
+(comma-separated values, shown as a dropdown when one cell is selected),
+`number` and `date` (min/max) or `text` (maximum length). A rule is checked when
+the cell editor finishes, when the formula bar commits and before a move with
+Enter; a rejected value keeps the editor open and shows the rule's message or a
+default one. The first overlapping rule wins and a new rule replaces the overlap.
+Rules survive save/reopen and are written as XLSX `dataValidations` (`list`,
+`decimal`, `date`, `textLength`).
+
+**Formula errors are Excel codes.** `valueIn()` returns `#DIV/0!`, `#REF!`,
+`#NAME?`, `#VALUE!` or `#NUM!` instead of one generic error; an error in a cell
+referenced by another formula propagates through ranges and arithmetic. A
+missing sheet or a reference outside the 400 × 60 grid is `#REF!`, an unknown
+function or undefined name is `#NAME?`, and `IFERROR` catches a non-finite result.
+`js/formula.js` is DOM-free and `test/formula.test.js` has 60 table-driven cases
+covering precedence, ranges, aggregates, criteria, cross-sheet refs, named ranges
+and errors; mutating the named-range expansion makes four of them fail.
 
 **Slide looks.** `deck.theme` (Crown, Midnight, Fjord, Ember) sets the slide
 surface, ink and muted colours through `data-theme`; each slide's `layout`
 (content, title, section, blank) changes alignment and type scale through
-`data-layout`. Both are stored in the deck, applied by `applyLook()` to the
-stage, presenter and sorter, and honoured by the HTML export's card colours.
+`data-layout`. `deck.master` holds deck-wide background/ink/font/type-scale and
+`deck.layouts.<layout>` holds sparse overrides. Resolution is layout override,
+then deck master, then theme; a layout override of only the background keeps
+the master ink and type scale. Both are stored in the deck, applied by
+`applyLook()`/`applyMaster()` to the stage, presenter and sorter, and honoured
+by the PDF/PPTX writers per slide.
+
+**Slide tables.** A slide can hold `tables`, each `{x,y,w,h,rows,cols,header,
+cells}` in percentages. The stage renders an HTML table with a styled `th` row
+and `contenteditable` cells; PDF renders the same grid inline, and PPTX emits a
+`p:graphicFrame` with `a:tbl` so PowerPoint can still edit rows, columns and
+cells.
+
+**Presenter view.** Present opens `presenter.html` in a second window. The two
+windows share `BroadcastChannel("quartet-present")`: the audience posts
+`{type:"state",…}` (current/next slide, notes, shown builds, elapsed start) and
+the presenter posts `next`, `prev`, `end` or `presenter-closed`. Closing either
+window ends the show; the presenter never writes the deck.
+
+**PDF and image slides.** `PDF pages` calls `quartet:pdf-import`; the shell
+reads the chosen PDF, parses its page count/MediaBox, captures each page from a
+hidden `BrowserWindow` with Chromium's PDF viewer, and returns PNG data URLs.
+The renderer creates a new blank-layout deck with one full-bleed image per page
+in order. `Images` imports image files the same way. The source PDF is only read.
 
 ## 8. Verification recipes
 
 **Syntax and the ZIP container**
 ```bash
 node --check js/shared.js   # …and every other touched file
-npm test                    # node:test → test/zip.test.js (CRC, headers, EOCD)
+npm test                    # node:test → ZIP, DOCX, PPTX, formulas, migration, path containment
 ```
 
 **Packaged app, headless** (hidden windows, no dialogs):
@@ -458,22 +619,68 @@ seven files), `SMOKE_CONNECTORS` with `desktopApi:true`, `noCred:true`,
 `view:true`, `saved:true`, `redacted:true`, `hasSecret:true`, `cleared:true`,
 `SMOKE_V23` with `pptxImported:1`, `pptxImportedTitle:"Smoke deck"`,
 `pptxImportedImages:1`, `xlsxStyles:true`, `xlsxStyledCell:true`,
-`xlsxDateCell:true`, `SMOKE_MAIL` with `rejected:true`, `saved:true`,
+`xlsxDateCell:true`, `SMOKE_SHEETS` with `importReport.freeze:true`,
+`importReport.rules:1`, `importReport.charts:1`, `importRule:"rgb(255, 0, 0)"`,
+`importToast` naming the chart, `freezeOn/Undo/Redo:true/false/true`,
+`ruleOn/Undo/Redo:1/0/1`, `widthOn>104`, `heightOn>0`, `sortOn:"1"`,
+`nameOn/Undo/Redo:true`, `undoCleared:true`, `dropdown:true`, `listRejected:true`,
+`numberRejected:true`, `validationPersisted:true`, `listXml:true`, `numberXml:true`,
+`mergeXml:true`, `ruleXml:true`, `validationXml:true`, `exportToast` naming the
+skipped chart; `SMOKE_SLIDES` with `titleBg:"#123456"`, `contentBg:"#ffffff"`,
+`savedLayout:"#123456"`, `savedTable:"Q1"`, `timing:true`, `transition:true`,
+`tableXml:true`, `titleBgXml:true`, `xmlErrors:0`, `importImages:3`,
+`importPos.x≈12`; `SMOKE_PRESENTER` with `before.title:"Opening"`,
+`before.next:"Closing"`, `before.notes:"Speaker note one"`,
+`after.title:"Closing"`, `audience.slides:1`; `SMOKE_PDF` with `pages:5`,
+`fullBleed:true`, `blank:true`, `pngs:true`; `SMOKE_PERF` with `cells:24000`,
+`openMs<300`, `typeMs<50` and `lastRow:"Row 400"`; `SMOKE_DOCS` with
+`linkSanitized:true`,
+`linkStayed:true`, `anchorStayed:true`, `fileMessage:true`, `openExternal:true`, `imageEdge:1600`, `docUnder:true`, `merged:true`,
+`undoSteps≥5`, `docxSect:true`, `docxHeader:true`, `docxFooter:true`,
+`docxLists:true`, `docxImages:true`, `imported:true`, `allResults≥2`,
+`jumpFile:true`, `jumpSelected:true`, `SMOKE_MAIL` with `rejected:true`, `saved:true`,
 `redacted:true`, `readBack:true`, `sent:true`, `delivered:true` (a loopback SMTP
 server records the message), `cleared:true`, `SMOKE_PHOTOS` with
 `fabric:true`, `opened:true`,
 `objects:2`, `adjusted:true`, `png:true`, `bytes>200`, `twoX:true`,
 `cropRatio:true`, `preset:true`, `arrow:true`, `badge:true`, `redacted:true`,
 `objects2≥5`, `saved:true`, `projects≥1`, `reopened:true`, `reopenedSize:"64x48"`,
-`reopenedObjects≥5`, and `SMOKE_HANDOFF {"name":"__smoke sheet","cell":"7",…}`.
+`reopenedObjects≥5`, and `SMOKE_HANDOFF {"name":"__smoke sheet","cell":"7",…}`, `SMOKE_A11Y` with `buttons:263`,
+`unnamed:[]`, `themePressed:true`, `trappedForward:true`, `trappedBack:true`,
+`restored:true`, `cardOpened:true`, `SMOKE_QUOTA` with `warn:true`, `pct≥80`,
+`sumMatch:true`, `warnCleared:true`, and `SMOKE_CONTAIN` with `asset:200`,
+`encoded:403`, `encodedBackslash:403`, `plain:403`, `missing:404`.
 If it prints `SMOKE_LOCKED`, another instance holds the profile and no run
-started. The harness cleans up its own files.
+started. The harness removes its own temporary files; the export samples
+(`__smoke.docx`, `__smoke.pptx`, `__smoke.xlsx`) are left for a converter.
+
+`SMOKE_DOCS` leaves `__smoke.docx` in the scratch profile. Open it with a real
+converter — `soffice --headless --convert-to pdf` — then check page count, A4
+size, 0.9 in margins, header/footer text, table merge and picture size with
+`pdfinfo`/PyMuPDF or `python-docx`. That is how the DOCX fidelity card is
+verified; the smoke test alone only checks the XML parts.
+
+`SMOKE_SHEETS` leaves `__smoke-sheets.xlsx` beside it. Read it with a real
+workbook library (`openpyxl`) to see the merge range, the conditional rule and
+its dxf, and the list validation — the smoke probe only checks the XML text.
+For an independent open test, run `soffice --headless --convert-to pdf` on the
+same file. The 400 × 60 measurement is the probe's own `performance.now()`
+around `App.apps.sheets.open()` and one formula-bar commit; it is a before/after
+number for this machine, not a benchmark suite.
 
 **Single owner of the profile** — count windows and their owning processes, not
 raw processes (a portable run has the stub + the app):
 ```powershell
 Get-Process -Name 'Quartet*'                      # several = normal
 # enumerate visible windows, group by GetWindowThreadProcessId → expect one owner
+```
+
+**Installer build** — the setup exists and the generated script has the
+association; a clean-VM install is still a manual check:
+```bash
+npm run installer -- docs
+ls "dist/installers/docs/Quartet Docs Setup 2.4.1.exe"
+grep -E "APP_ASSOCIATE|oneClick|perMachine" dist/installers/docs/builder-debug.yml
 ```
 
 **Icons actually differ** — extract each exe's icon and compare:
@@ -500,28 +707,38 @@ node -e "console.log(require('@electron/asar').listPackage('dist/docs/win-unpack
 | Taskbar shows one app's icon for all windows | Runtime icons missing (they were inside the asar). They must stay in `extraResources`. |
 | `Cannot read properties of null (reading 'from')` while packing | Two electron-builder runs in one process; use the per-app child process in `package-apps.js`. |
 | `--smoke` prints nothing | Three causes: you ran the portable `.exe` (it swallows stdout — use `win-unpacked\Quartet <App>.exe`); another Quartet build is already running (the single-instance lock is app-wide, so the new process exits silently even with a different `APPDATA`); or `NODE_OPTIONS` is set in the shell (packaged Electron rejects it — run with `env -u NODE_OPTIONS`). |
-| Editor says "storage is full" | `localStorage` quota hit (~5–10 MB per origin). Export/back-up and delete files; large slide images (data URLs) are the usual culprit. |
+| Editor says "storage is full" | `localStorage` quota hit (~5–10 MB per origin). The saved indicator stays on "Not saved — storage full"; export or back up, delete a file, then click the indicator to retry. Large slide images (data URLs) are the usual culprit. |
 | Discord says "401 Unauthorized" | The token was rotated or copied wrong. Discord tokens are shown once; paste a fresh one in Connectors and press Test connection. A webhook URL from another channel must be replaced, not edited. |
 | Connectors lists no servers | The bot is not a member of any server. Invite your own Discord application with the `bot` scope, then Refresh. The bot needs View Channel and Send Messages in the target channel. |
 | Send works but nothing appears | Bot mode needs a channel selected under the right server (webhooks are bound to their own channel). A webhook deleted in Discord returns 404 — make a new one and save it. |
 | A saved credential vanished | `connectors.json` is in the profile; a `QUARTET_USER_DATA` scratch profile has its own. Smoke runs use `connectors-smoke.json` and delete it, so they never touch a real credential. |
-| A `.docx` or `.xlsx` will not open | The export is a stored ZIP of OOXML. Run `npm test`; if the container is fine, the XML part is malformed. Both are built in the renderer — check the browser console during export rather than the filesystem. |
+| A `.docx` or `.xlsx` will not open | The export is a stored ZIP of OOXML. Run `npm test`; if the container is fine, the XML part is malformed. Both are built in the renderer — check the browser console during export rather than the filesystem. For Docs, also check `SMOKE_DOCS`/LibreOffice; the writer is async (`docxBlob()`), so a caller that forgot to `await` gets a pending object, not bytes. |
+| `Import Word` does nothing | It needs `window.desktop.docx`; a browser-only run has no picker. A file over 50 MB, a `.doc`, or a package without `word/document.xml` is refused. Import is structural: headings, runs, lists, tables and pictures survive; themes, masters, fields and floating shapes do not. |
+| An imported Word list has no bullets | Word may put `w:numPr` on the paragraph style (`ListBullet`) instead of the paragraph. `js/docx.js` reads both; if a custom style is neither, the paragraph comes in as plain text by design. |
+| A `javascript:` link survived a paste | It should not: the sanitizer strips its href and the click handler ignores it. Check that the HTML went through `sanitizeFragment()`/`App.docx.read()` rather than raw `innerHTML`; only http(s), mailto, `#anchor` and `quartet://app/` are kept. |
+| A huge picture will not insert | `fitImage()` stops at a 1600 px long edge and 650 KB stored (JPEG quality drops), and the document budget is 3 MB. Export or remove pictures to free room; the Storage pane shows picture bytes. |
+| Find misses a word that is visible | The scan reads text nodes, not attributes or image alt text. In **All documents**, it only reads `kind:"doc"` payloads; an unsaved whiteboard/photo is not a document. |
 | Excel import says it is not readable | The picker expands the file in the main process and only understands `.xlsx` (not `.xls` or `.csv`); a workbook larger than 50 MB is refused on purpose. |
 | PDF did not appear | The shell prints through a hidden window and then opens a Save dialog; a cancelled dialog is not an error and shows no toast. On a browser-only run PDF export is unavailable. |
 | A merged cell will not accept typing | Covered cells are not rendered. Click the top-left cell of the merge; editing redirects there, and Merge on a single merged cell unmerges it. |
 | Borders outline the wrong edge | `bd: "out"` draws a side only when the neighbouring cell is not also outlined, so a contiguous selection gets one frame. Use All borders for a full grid. |
 | Version history is empty | Snapshots need the desktop bridge, start five minutes after the first save, and are capped at ten per file. There is no snapshot for a file that was only created and never edited. |
-| A named range shows `#ERROR` | Names expand to `Sheet!A1:B2` text before parsing. They cannot be a function name or a cell address, and after deleting the sheet a name pointed at, the formula falls back to the current sheet. Open **Names** in the sheet ribbon to inspect or remove one. |
+| A named range shows `#NAME?` or `#REF!` | Names expand to `Sheet!A1:B2` text before parsing. A name that was never defined (or is not a function) is `#NAME?`; a name pointing at a sheet that no longer exists is `#REF!`. Names cannot be a function name or a cell address. Open **Names** in the sheet ribbon to inspect or remove one. |
 | A `.pptx` will not open | `js/pptx.js` writes a stored ZIP of presentation parts. Run `npm test` for the container, then check the browser console: an image that fails to decode is skipped, but a broken part is a code error. |
-| An imported `.pptx` looks different | Import is structural: text runs, pictures, background and accent only. Masters, layouts, themes, transitions, effects, charts and SmartArt are dropped, and a shape inside a group can land shifted. It is not a converter. |
+| An imported `.pptx` looks different | Import now reads theme colours/fonts, master and layout backgrounds and nested group transforms, but is still structural: transitions, effects, charts, SmartArt and arbitrary non-picture shapes are dropped, and only title/body text is editable. It is not a converter. |
 | `Import PPTX` does nothing | It needs the desktop bridge (`window.desktop.pptx`); a browser-only run has no picker. A file over 80 MB, a `.ppt`, or a file with no `ppt/presentation.xml` is refused with a toast. |
 | Slide animation does not replay | The effect is applied by removing and re-setting `data-anim` on the present card; if `prefers-reduced-motion` is on, animations are disabled on purpose. |
 | Element builds all appear at once | Builds only play in Present, one click/→ at a time, in title → body → chart → images order. Export does not carry them. |
 | The deck master overrides the theme | A master background/ink/face is a literal override; a background alone picks a readable text colour automatically. Untick its checkbox (or Reset) to follow the theme again. |
 | XLSX opens with no colours or borders | The styles registry is serialised after the sheets; if a fill/border/format is missing, check `xl/styles.xml` first and confirm the cell carries `s="n"`. Font colour is not stored (only bold/italic/underline). |
 | Email says sign-in failed | Use an app password where the provider requires one, choose STARTTLS on 587 or TLS on 465 (not `none`), and make sure the From address is one the server accepts. A server without STARTTLS on that port is refused rather than sending in clear text. |
-| A cross-sheet formula shows `#ERROR` | The sheet name must exist (quotes around names with spaces: `='Q4 plan'!A1`). A reference to a sheet that was renamed falls back to the current sheet and reads the wrong cell — the formula is not rewritten on rename. |
-| Window flashes light then turns dark | The inline bootstrap in `index.html` must run before the stylesheet and read `quartet.theme` (JSON, so the value is `"dark"`, quotes included). |
+| A cross-sheet formula shows `#REF!` | The sheet name must exist (quotes around names with spaces: `='Q4 plan'!A1`). A renamed sheet makes the old reference `#REF!`; the formula is not rewritten on rename. A row or column outside the 400 × 60 grid is also `#REF!`. |
+| A formula shows `#DIV/0!` or `#VALUE!` | `#DIV/0!` means a division by zero or an empty denominator; `#VALUE!` means the expression is malformed or a function produced a non-number (for example `=1+`). `#NAME?` is an unknown function or undefined name; `#NUM!` is a non-finite result without a division. Fix the formula; the cell shows the code exactly as Excel would. |
+| A validated cell accepted a pasted value | Validation runs when the cell editor or formula bar commits, not on paste. Paste first, then edit the cell to trigger the rule; the XLSX export still carries the rule. |
+| The list dropdown is missing | Select a single cell inside the rule's rectangle. A range selection hides it; the dropdown is the small control at the cell's right edge. Rules are per sheet and survive reopen. |
+| Window flashes light then turns dark | `js/theme-boot.js` must load before the stylesheet and read `quartet.theme` (JSON, so the value is `"dark"`, quotes included). |
+| A link replaces the app, or a blank window appears | The window must stay on `quartet://app/`. Check the `will-navigate`/`will-redirect` guard and `setWindowOpenHandler` in `desktop/main.js`; both hand http(s) to `shell.openExternal`. A packaged smoke run never opens a browser. |
+| A new inline handler or script does nothing | The page CSP is `script-src 'self'`: no inline `<script>` and no `on*=` attribute runs. Put the code in a `js/` file and bind it with `addEventListener`. |
 | `npm run shortcuts` keeps the old build of one app | That app is running and holds its exe open. Close it and rerun; the script updates the rest and reports which one it skipped. |
 | `.ps1` throws “Missing closing '}'” with clean code | Non-ASCII punctuation (em dash, curly quotes) in a BOM-less script. Windows PowerShell 5.1 reads it as ANSI and can treat `0x94` as a quote — keep `.ps1` files ASCII. |
 | A ribbon button disappears on another tab | It carries `data-tab`; remove the attribute for controls that should always be visible. |
@@ -532,10 +749,10 @@ node -e "console.log(require('@electron/asar').listPackage('dist/docs/win-unpack
 | Ctrl+Z does nothing | Focus is in a text field (the browser handles that undo), or the stack for this app is empty because the file was just opened — history starts at the file, it does not span files. File deletions are undone from the `files` stack. |
 | A change cannot be undone | It never reached `saveNow()`/`save()`; both editors only snapshot on save, so a mutation that skips the save path is invisible to undo. |
 | Photos shows "could not start" | `vendor/fabric.min.js` is missing from the build or blocked. It must be in the packaged `files` list; rerun `python build/make-icons.py` only for icons. |
-| Photos lost its edits after closing | Projects are saved only through the desktop bridge (`window.desktop.photos`). In a plain browser run there is no store, so export first. On the desktop, look in Photos → Recent — a tab is saved under its own id after each edit, and the newest ten are kept. |
+| Photos lost its edits after closing | Projects are saved only through the desktop bridge (`window.desktop.photos`). In a plain browser run there is no store, so export first. On the desktop, look in Photos → Recent — a tab is saved under its own id after each edit; ten unpinned projects are kept, and an eleventh save asks before pruning. Pin a project to keep it. |
 | Photos Ctrl+Z rewinded a different photo | Each tab has its own history scope; if a scope is reused, undo can cross documents. Scopes come from `newTab()` and are cleared on open/close — check `App.apps.photos.scope()` matches the visible tab. |
 | A saved photo reopened without its adjustments | Fabric ignores properties it does not know. New layer state must be added to `PHOTO_PROPS` so `toObject()` writes it; otherwise only the pixels survive. |
-| The grid stops at 400 × 60 | That is `MAX_ROWS`/`MAX_COLS` in `js/sheets.js` — a guard against a spreadsheet that takes seconds to paint, not a storage limit. |
+| The grid stops at 400 × 60 | That is `MAX_ROWS`/`MAX_COLS` in `js/sheets.js` — a guard against a spreadsheet that takes seconds to paint, not a storage limit. On the reference machine a 400 × 60 open measured 84 ms and a committed edit 31 ms (before the empty-cell paint shortcut: 103.5 ms and 41 ms), with row 400 still correct after scrolling. |
 | No automatic backup appeared | They need the desktop bridge (`window.desktop.backups`), are written at most once per 20 h, and only when the profile has files. The Back up pane shows the existing ones and their size. |
 
 ## 10. Decisions on record
@@ -553,7 +770,8 @@ node -e "console.log(require('@electron/asar').listPackage('dist/docs/win-unpack
   `<script>` tag, and used only by `js/photos.js`. No bundler or npm runtime dep.
 - **Photos is not a file app, but it does reopen work** — a photo does not fit
   localStorage's ~5 MB quota, so pixels are saved as JSON files in the profile's
-  `photos\` folder through IPC (newest ten), never in `quartet.files`. That gives
+  `photos\` folder through IPC (ten unpinned, pinned exempt, 11th save asks),
+  never in `quartet.files`. That gives
   tabs, crash recovery and “reopen yesterday's photo” without a second store or
   competing with the documents for quota.
 - **Portable over per-user install dir as source of truth** — the exe is
@@ -566,6 +784,15 @@ node -e "console.log(require('@electron/asar').listPackage('dist/docs/win-unpack
   ZIP of OOXML assembled in `js/zip.js`, and PDF comes from Chromium's own
   `printToPDF` in a hidden window. That keeps the no-runtime-dependency rule and
   means an export is a file the user opens in Word/Excel, not a screenshot.
+- **DOCX import is a reader, not a converter** — `js/docx.js` is a small,
+  dependency-free WordprocessingML reader with its own XML parser so the same
+  code runs under `node:test`. It supports the shapes the editor can actually
+  represent and counts the rest; do not promise a pixel-perfect Word round trip.
+  Numbering may live on the paragraph or its style, so both are read.
+- **Docs pictures are re-encoded once, at insert** — the editor keeps a fitted
+  JPEG/PNG data URL, not the original file. That is what keeps a 12 MP photo from
+  exhausting the 5 MB localStorage quota; transparency is preserved by choosing
+  PNG, and opaque images get a white matte behind JPEG.
 - **Version history is on disk, per file, throttled** — a second document store
   would fight the localStorage quota; ten snapshots per file beside the backups
   give a recovery path for a bad edit without copying the whole profile.
@@ -618,16 +845,18 @@ node -e "console.log(require('@electron/asar').listPackage('dist/docs/win-unpack
   with a virtualised grid.
 
 <!-- lore:start -->
+<!-- lore:managed -->
 _Lore maintains this section. Anything outside the lore markers is left alone._
 
 ## Decisions and notes
 
 - Nothing recorded yet. Add one with `lore remember "<decision>"`, or let an agent call `lore_remember`.
 
-## Sessions
+## Recent sessions
+
+- No captured sessions yet. Lore reads Claude Code, Codex, Freebuff CLI, Freebuff Desktop, Aider and Gemini CLI transcripts for this folder.
 
 _1 chat(s) ran in Freebuff Cloud and have no local transcript, so they cannot be captured here. Use a local/BYOK model for chats Lore should keep._
 
-- No captured sessions yet. Lore reads Claude Code, Codex, Freebuff CLI and local Freebuff Desktop transcripts for this folder.
-_0 sessions · 0 notes_
+_0 sessions · 0 notes · full digests in `.lore/journal.md`_
 <!-- lore:end -->

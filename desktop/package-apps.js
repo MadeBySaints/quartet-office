@@ -19,11 +19,15 @@ const ROOT = path.join(__dirname, "..");
 const APPS = { office: "Office", docs: "Docs", sheets: "Sheets", slides: "Slides", photos: "Photos" };
 const FILES = [
   "index.html",
+  "presenter.html",
   "styles.css",
   "js/**/*",
   "vendor/**/*",
   "desktop/main.js",
   "desktop/preload.js",
+  "desktop/asset-path.js",
+  "desktop/smoke-sheets.js",
+  "desktop/smoke-slides.js",
   "package.json"
 ];
 

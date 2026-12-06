@@ -42,7 +42,11 @@ window.App = (function(){
       } catch(e){ return fallback; }
     },
     set(k, v){
-      try { localStorage.setItem(KEY(k), JSON.stringify(v)); return true; }
+      try {
+        localStorage.setItem(KEY(k), JSON.stringify(v));
+        warnedFull = false;   /* a later fill deserves its own warning */
+        return true;
+      }
       catch(e){ storageFull(); return false; }
     },
     del(k){
@@ -54,6 +58,15 @@ window.App = (function(){
 
   function escapeHtml(s){
     return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+  }
+
+  /* A glyph button needs a name of its own: title is only a tooltip. */
+  function labelIconButtons(){
+    $$("button[title]").forEach(b => {
+      if(b.getAttribute("aria-label")) return;
+      const text = (b.textContent || "").trim();
+      if(!/[A-Za-z0-9]/.test(text)) b.setAttribute("aria-label", b.title);
+    });
   }
 
   function relTime(ts){
@@ -79,10 +92,24 @@ window.App = (function(){
     };
   }
 
-  function flash(el){
+  /* The saved indicator tells the truth. `store.set` returns false when the
+     write was refused (usually a full store), and then the indicator stays on
+     "Not saved" instead of flashing "Saved" over a change that is only in
+     memory. Clicking it retries once space has been freed. */
+  function flash(el, ok){
     if(!el) return;
-    el.textContent = "Saving…";
     clearTimeout(el._t);
+    if(ok === false){
+      el.textContent = "Not saved — storage full";
+      el.classList.add("save-failed");
+      el.title = "This change is only in memory. Export the file or back up now, then click here to try again.";
+      if(el._retry && !el.onclick) el.onclick = () => el._retry();
+      return;
+    }
+    el.classList.remove("save-failed");
+    el.removeAttribute("title");
+    el.onclick = null;
+    el.textContent = "Saving…";
     el._t = setTimeout(() => { el.textContent = "Saved"; }, 420);
   }
 
@@ -258,8 +285,9 @@ window.App = (function(){
       if(name != null) m.name = name;
       m.updatedAt = Date.now();
       const payload = name != null ? Object.assign({}, data, { name }) : data;
-      const ok = store.set(fileKey(id), payload);
-      writeIndex(idx);
+      /* Both writes must land before the save counts: an index that says
+         "updated now" over stale content is the same lie as a "Saved" flash. */
+      const ok = store.set(fileKey(id), payload) && writeIndex(idx);
       if(ok) Versions.maybe(id, payload);
       return ok;
     },
@@ -584,45 +612,7 @@ window.App = (function(){
 
   function migrate(){
     if(store.get("migrated", 0) === 2) return;
-
-    const doc = legacy("lite.doc");
-    if(doc && (doc.body || doc.title)){
-      Files.create("doc", doc.name || doc.title || "Untitled document", { html: doc.body || "" });
-    }
-
-    const sheet = legacy("lite.sheet");
-    if(sheet){
-      if(Array.isArray(sheet.tabs) && sheet.tabs.length){
-        Files.create("sheet", sheet.name || "Untitled workbook", {
-          active: sheet.active || 0,
-          tabs: sheet.tabs.map(t => ({
-            name: t.name || "Sheet",
-            cells: t.cells || {},
-            style: t.style || {},
-            charts: t.charts || []
-          }))
-        });
-      } else if(sheet.cells){
-        const style = {};
-        Object.keys(sheet.bold || {}).forEach(ref => { style[ref] = { b: 1 }; });
-        Files.create("sheet", sheet.name || "Untitled workbook", {
-          active: 0,
-          tabs: [{ name: "Sheet1", cells: sheet.cells, style, charts: [] }]
-        });
-      }
-    }
-
-    const deck = legacy("lite.deck");
-    if(deck && Array.isArray(deck.slides) && deck.slides.length){
-      Files.create("deck", deck.name || "Untitled deck", {
-        accent: deck.accent || "#c43e1c",
-        index: 0,
-        slides: deck.slides.map(s => ({
-          title: s.title || "", body: s.body || "", notes: s.notes || "", img: s.img || ""
-        }))
-      });
-    }
-
+    App.Migration.migrateLegacy(legacy, (kind, name, data) => Files.create(kind, name, data));
     store.set("migrated", 2);
   }
 
@@ -630,6 +620,7 @@ window.App = (function(){
 
   function modal(opts){
     return new Promise(resolve => {
+      const opener = document.activeElement;
       const wrap = document.createElement("div");
       wrap.className = "modal-wrap";
       wrap.innerHTML =
@@ -638,6 +629,8 @@ window.App = (function(){
           '<div class="modal-body"></div>' +
           '<div class="modal-foot"></div>' +
         '</div>';
+      const dialog = wrap.querySelector(".modal");
+      dialog.setAttribute("aria-label", opts.title || "Dialog");
       wrap.querySelector("strong").textContent = opts.title || "";
       const body = wrap.querySelector(".modal-body");
       if(typeof opts.body === "string") body.innerHTML = opts.body;
@@ -650,10 +643,25 @@ window.App = (function(){
         closed = true;
         document.removeEventListener("keydown", onKey, true);
         wrap.remove();
+        if(opener && opener.focus && document.contains(opener)) opener.focus();
         resolve(value);
       }
+      function tabbables(){
+        return $$("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])", wrap)
+          .filter(el => !el.disabled && el.offsetParent !== null);
+      }
       function onKey(e){
-        if(e.key === "Escape"){ e.stopPropagation(); close(null); }
+        if(e.key === "Escape"){ e.stopPropagation(); close(null); return; }
+        if(e.key !== "Tab") return;
+        const list = tabbables();
+        if(!list.length){ e.preventDefault(); return; }
+        const first = list[0], last = list[list.length - 1];
+        const active = document.activeElement;
+        if(e.shiftKey){
+          if(active === first || !wrap.contains(active)){ e.preventDefault(); last.focus(); }
+        } else if(active === last || !wrap.contains(active)){
+          e.preventDefault(); first.focus();
+        }
       }
       (opts.actions || [{ label:"Close" }]).forEach(a => {
         const b = document.createElement("button");
@@ -843,6 +851,7 @@ window.App = (function(){
   }
 
   function closeBackstage(){
+    stopStorageWatch();
     if(backstageEl) backstageEl.hidden = true;
   }
 
@@ -860,14 +869,125 @@ window.App = (function(){
     return b;
   }
 
+  /* The storage meter reads the same keys as storageBytes() (the keys the
+     store owns), so its total is the real sum, not an estimate from the file
+     index. It refreshes while the pane is open, so freeing space elsewhere is
+     reflected without a reload. */
+  const STORAGE_BUDGET = 5 * 1024 * 1024;
+  let storageWatch = null;
+
+  function stopStorageWatch(){
+    if(storageWatch){ clearInterval(storageWatch); storageWatch = null; }
+  }
+
+  function fileBytes(id){
+    try { return (localStorage.getItem("quartet.file." + id) || "").length * 2; }
+    catch(e){ return 0; }
+  }
+
+  function fmtBytes(bytes){
+    if(bytes >= 1048576) return (bytes / 1048576).toFixed(1) + " MB";
+    if(bytes >= 1024) return Math.round(bytes / 1024) + " KB";
+    return bytes + " bytes";
+  }
+
+  function storageData(){
+    const used = storageBytes();
+    return {
+      used: used,
+      pct: Math.min(100, Math.round(used / STORAGE_BUDGET * 100)),
+      warn: used / STORAGE_BUDGET >= 0.8,
+      files: Files.all().map(meta => ({ meta: meta, bytes: fileBytes(meta.id) }))
+        .sort((a, b) => b.bytes - a.bytes).slice(0, 5)
+    };
+  }
+
+  function updateStorageMeter(){
+    const text = $("#bs-storage-text");
+    if(!text) return;
+    const data = storageData();
+    text.textContent = fmtBytes(data.used) + " of 5 MB used (" + data.pct + "%)";
+    const fill = $("#bs-storage-fill");
+    if(fill) fill.style.width = data.pct + "%";
+    const track = $("#bs-storage-track");
+    if(track) track.setAttribute("aria-valuenow", String(data.pct));
+    const pane = $(".bs-storage");
+    if(pane) pane.classList.toggle("nearly-full", data.warn);
+    const warn = $("#bs-storage-warn");
+    if(warn){
+      warn.hidden = !data.warn;
+      warn.textContent = data.warn
+        ? "Storage is nearly full (" + data.pct + "%). Export what you need or free space before saving more."
+        : "";
+    }
+    const docImages = $("#bs-doc-images");
+    if(docImages){
+      const api = apps.docs;
+      const bytes = api && api.active && api.active() && api.imageBytes ? api.imageBytes() : 0;
+      docImages.hidden = !bytes;
+      docImages.textContent = bytes ? "Pictures in the open document: " + fmtBytes(bytes) : "";
+    }
+    const host = $("#bs-largest");
+    if(!host) return;
+    host.innerHTML = "";
+    const title = document.createElement("h4");
+    title.textContent = "Largest files";
+    host.appendChild(title);
+    if(!data.files.length){
+      const empty = document.createElement("p");
+      empty.className = "bs-empty";
+      empty.textContent = "No files stored yet.";
+      host.appendChild(empty);
+      return;
+    }
+    data.files.forEach(item => {
+      const row = document.createElement("div");
+      row.className = "bs-largest-row";
+      const name = document.createElement("strong");
+      name.textContent = item.meta.name;
+      const size = document.createElement("span");
+      size.textContent = fmtBytes(item.bytes);
+      row.append(name, size);
+      host.appendChild(row);
+    });
+  }
+
+  function renderStoragePane(){
+    bsTitle.textContent = "Storage";
+    const wrap = document.createElement("div");
+    wrap.className = "bs-storage";
+    wrap.innerHTML =
+      '<div class="bs-storage-head"><strong>Local storage</strong><span id="bs-storage-text"></span></div>' +
+      '<div class="bs-meter" id="bs-storage-track" role="progressbar" aria-label="Local storage used" ' +
+        'aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="bs-meter-fill" id="bs-storage-fill"></span></div>' +
+      '<p class="bs-warn" id="bs-storage-warn" hidden></p>' +
+      '<p class="bs-doc-images" id="bs-doc-images" hidden></p>' +
+      '<div class="bs-largest" id="bs-largest"></div>';
+    const actions = document.createElement("div");
+    actions.className = "bs-actions";
+    actions.appendChild(bsButton("Export everything as JSON", true, () => backstageAction("backup-btn")));
+    actions.appendChild(bsButton("Back up now", false, () => {
+      backupNow().then(result => {
+        toast(result && result.ok ? "Backup written to this machine." : "The backup could not be written.");
+        updateStorageMeter();
+      });
+    }));
+    wrap.appendChild(actions);
+    bsList.appendChild(wrap);
+    updateStorageMeter();
+    stopStorageWatch();
+    storageWatch = setInterval(updateStorageMeter, 1200);
+  }
+
   function renderBackstage(){
+    stopStorageWatch();
     const cfg = BACKSTAGE[bsApp];
     if(!cfg || !backstageEl) return;
     const nameEl = $("#" + cfg.nameId);
     $("#bs-app").textContent = "Quartet " + cfg.label;
     $("#bs-file").textContent = nameEl && nameEl.value ? nameEl.value : "Nothing open";
 
-    const sections = [["recent", "Recent"], ["new", "New"], ["import", "Import"], ["export", "Export"]];
+    const sections = [["recent", "Recent"], ["new", "New"], ["import", "Import"], ["export", "Export"], ["storage", "Storage"]];
     const activeApi = apps[bsApp];
     const activeId = activeApi && activeApi.active ? activeApi.active() : null;
     if(activeId && Versions.api()) sections.push(["versions", "Version history"]);
@@ -998,6 +1118,11 @@ window.App = (function(){
     if(bsSection === "print"){
       bsTitle.textContent = "Print";
       bsList.appendChild(bsButton("Print this document", true, () => backstageAction(cfg.print)));
+      return;
+    }
+
+    if(bsSection === "storage"){
+      renderStoragePane();
       return;
     }
 
@@ -1374,6 +1499,7 @@ window.App = (function(){
   /* ------------------------------------------------------------- startup */
 
   applyTheme(storedTheme());
+  labelIconButtons();
   history.suspend();
   migrate();
   history.resume();

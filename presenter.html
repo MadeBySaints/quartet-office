@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; base-uri 'none'">
+  <title>Quartet Presenter</title>
+  <script src="js/theme-boot.js"></script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="presenter-mode">
+  <main id="presenter">
+    <header class="pv-bar">
+      <span class="pv-brand">Quartet Presenter</span>
+      <span class="pv-counter" id="pv-counter">Waiting for the presentation…</span>
+      <span class="spacer"></span>
+      <span class="pv-timer" id="pv-timer">00:00</span>
+      <button class="tb" id="pv-end" type="button">End show</button>
+    </header>
+    <section class="pv-grid">
+      <div class="pv-main">
+        <div class="pv-label">Current slide</div>
+        <div class="pv-slide" id="pv-current">
+          <div class="pv-empty">Start Present in Quartet Slides to mirror the show here.</div>
+        </div>
+        <section class="pv-notes">
+          <div class="pv-label">Speaker notes</div>
+          <div id="pv-notes">No notes for this slide.</div>
+        </section>
+      </div>
+      <aside class="pv-side">
+        <div class="pv-label">Next slide</div>
+        <div class="pv-slide pv-next" id="pv-next"><div class="pv-empty">—</div></div>
+        <div class="pv-buttons">
+          <button class="tb" id="pv-prev" type="button">← Previous</button>
+          <button class="tb primary" id="pv-next-btn" type="button">Next →</button>
+        </div>
+        <p class="pv-hint">Space or → advances. The audience window follows this one. Notes and the timer stay on this screen.</p>
+      </aside>
+    </section>
+  </main>
+  <script src="js/presenter.js"></script>
+</body>
+</html>

@@ -26,6 +26,36 @@
   const F = fabric.filters || {};
   const MAX_DIM = 4096;
   const MAX_EXPORT = 12000;
+  /* A 24 MP source is edited on a 4096 px proxy. Export keeps the native
+     dimensions and the project keeps the original file for re-editing. */
+  const PROXY_EDGE = MAX_DIM;
+
+  /* Fabric has no curves filter. This one walks the 2D pixel buffer with a
+     pre-built 256-entry lookup per channel; it is applied first in the stack,
+     then the ordinary brightness/contrast/colour filters run on the result. */
+  let CurvesFilter = null;
+  if(F.BaseFilter && fabric.util && fabric.util.createClass){
+    CurvesFilter = fabric.util.createClass(F.BaseFilter, {
+      type: "QuartetCurves",
+      initialize(options){
+        this.lutR = options && options.lutR || null;
+        this.lutG = options && options.lutG || null;
+        this.lutB = options && options.lutB || null;
+      },
+      applyTo2d(options){
+        const data = options && options.imageData && options.imageData.data;
+        if(!data || !this.lutR) return;
+        for(let i = 0; i < data.length; i += 4){
+          data[i] = this.lutR[data[i]];
+          data[i + 1] = this.lutG[data[i + 1]];
+          data[i + 2] = this.lutB[data[i + 2]];
+        }
+      }
+    });
+    /* The WebGL backend cannot compile a shader for an unknown filter, so the
+       photo editor uses the 2D filter path for every adjustment. */
+    if(fabric.Canvas2dFilterBackend) fabric.filterBackend = new fabric.Canvas2dFilterBackend();
+  }
   const ZOOM_MIN = 0.05;
   const ZOOM_MAX = 4;
   const MIN_CROP = 24;
@@ -164,7 +194,7 @@
     scheduleAutosave();
   }
 
-  function restore(snap){
+  function restore(snap, keepTool){
     if(!snap || !canvas) return;
     suppress = true;
     removeCrop();
@@ -179,7 +209,7 @@
       stage.classList.toggle("has-doc", !!docW);
       autoFit = false;
       applyZoom();
-      setTool("move");
+      if(!keepTool) setTool("move");
       refreshInspector();
       canvas.requestRenderAll();
       paintSaved();
@@ -363,6 +393,16 @@
         sentinel = true;
       }
     });
+    const stash = snap => {
+      if(!snap || !snap.json) return null;
+      try {
+        const copy = JSON.parse(snap.json);
+        (copy.objects || []).forEach(o => {
+          if(o && o.type === "image" && typeof o.src === "string" && o.src.indexOf("blob:") === 0) o.src = "@source";
+        });
+        return { json: JSON.stringify(copy), w: snap.w, h: snap.h, bg: snap.bg };
+      } catch(e){ return null; }
+    };
     return {
       version: 1,
       app: "quartet-photo",
@@ -373,6 +413,8 @@
       nativeW: (tab && tab.nativeW) || 0,
       nativeH: (tab && tab.nativeH) || 0,
       source: sentinel && tab ? tab.source : null,
+      preCrop: stash(tab && tab.preCrop),
+      preResize: stash(tab && tab.preResize),
       canvas: json,
       savedAt: Date.now()
     };
@@ -391,6 +433,19 @@
       tab.savedAt = Date.now();
       App.store.set("photo.last", id);
       if(active === tab){ paintSaved(); renderTabs(); refreshResume(); }
+      if(result.needsPrune && !prunePrompted){
+        prunePrompted = true;
+        const names = (result.prune || []).map(item => App.escapeHtml(item.name)).join(", ");
+        ui.confirm({
+          title: "Keep more than ten photos?",
+          body: "Ten saved photos are kept automatically. Delete the oldest " +
+            (result.prune || []).length + " now? " + names +
+            "<br><br>Cancel keeps them all; pin a project so it is never offered.",
+          ok: "Delete oldest"
+        }).then(yes => {
+          if(yes && api.prune) api.prune((result.prune || []).map(item => item.id));
+        });
+      }
       return true;
     }).catch(() => false);
   }
@@ -400,6 +455,7 @@
   }
 
   const autosave = App.debounce(function(){ saveProject(); }, 900);
+  let prunePrompted = false;
 
   function scheduleAutosave(){
     if(photoApi()) autosave();
@@ -452,6 +508,23 @@
         open.className = "tb";
         open.textContent = "Open";
         open.addEventListener("click", () => { closeModal(); openProject(item.id); });
+        const pin = document.createElement("button");
+        pin.className = "tb";
+        pin.textContent = item.pinned ? "Unpin" : "Pin";
+        pin.title = item.pinned ? "Allow this project to be pruned" : "Never prune this project";
+        pin.addEventListener("click", () => {
+          api.pin(item.id, !item.pinned).then(result => {
+            if(!result || !result.ok){ toast("That pin could not be changed."); return; }
+            item.pinned = result.pinned;
+            pin.textContent = item.pinned ? "Unpin" : "Pin";
+            toast(item.pinned ? "Project pinned" : "Project unpinned");
+          });
+        });
+        const save = document.createElement("button");
+        save.className = "tb";
+        save.textContent = "Export";
+        save.title = "Write this project as a portable JSON file";
+        save.addEventListener("click", () => exportProject(item.id));
         const del = document.createElement("button");
         del.className = "tb";
         del.textContent = "Delete";
@@ -462,28 +535,36 @@
             refreshResume();
           }).catch(() => toast("That photo could not be deleted."));
         });
-        row.append(nm, when, open, del);
+        row.append(nm, when, pin, open, save, del);
         body.appendChild(row);
       });
       ui.modal({ title: "Recent photos", body, actions: [{ label: "Close" }] });
     }).catch(() => toast("Saved photos could not be listed."));
   }
 
-  function openProject(id){
-    const api = photoApi();
-    if(!api) return Promise.resolve(false);
-    return api.read(id).then(text => {
-      const project = JSON.parse(text);
-      if(!project || !project.canvas) throw new Error("empty project");
-      const json = project.canvas;
+  function adoptProject(project, id, imported){
+    if(!project || !project.canvas) return Promise.resolve(false);
+    const json = project.canvas;
       (json.objects || []).forEach(o => {
         if(o && o.src === "@source" && project.source) o.src = project.source;
       });
+    [project.preCrop, project.preResize].forEach(snap => {
+      if(!snap || !snap.json || !project.source) return;
+      try {
+        const copy = JSON.parse(snap.json);
+        (copy.objects || []).forEach(o => {
+          if(o && o.src === "@source") o.src = project.source;
+        });
+        snap.json = JSON.stringify(copy);
+      } catch(e){}
+    });
       syncActive();
       const tab = newTab(project.name || "Photo", project.source || null);
-      tab.projectId = id;
+      tab.projectId = imported ? null : id;
       tab.nativeW = project.nativeW || 0;
       tab.nativeH = project.nativeH || 0;
+      tab.preCrop = project.preCrop || null;
+      tab.preResize = project.preResize || null;
       tab.docW = Math.max(1, project.w || 1);
       tab.docH = Math.max(1, project.h || 1);
       tab.bg = project.bg || null;
@@ -495,7 +576,42 @@
         toast("Opened " + (project.name || "photo"));
         return true;
       });
-    }).catch(() => { toast("That photo could not be opened."); return false; });
+  }
+
+  function openProject(id){
+    const api = photoApi();
+    if(!api) return Promise.resolve(false);
+    return api.read(id).then(text => adoptProject(JSON.parse(text), id, false))
+      .catch(() => { toast("That photo could not be opened."); return false; });
+  }
+
+  function exportProject(id){
+    const api = photoApi();
+    if(!api) return Promise.resolve(false);
+    return api.read(id).then(text => {
+      const project = JSON.parse(text);
+      const name = String(project.name || "photo").replace(/\.[a-z0-9]{1,5}$/i, "");
+      const blob = new Blob([text], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      downloadDataUrl(name + ".quartet-photo.json", url);
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      toast("Project exported");
+      return true;
+    }).catch(() => { toast("That project could not be exported."); return false; });
+  }
+
+  function importProjectFile(file){
+    if(!file) return;
+    App.readFile(file, "text").then(text => {
+      const project = JSON.parse(text);
+      if(!project || project.app !== "quartet-photo" || !project.canvas){
+        toast("That is not a Quartet photo project.");
+        return false;
+      }
+      return adoptProject(project, null, true).then(ok => {
+        if(ok) toast("Imported " + (project.name || "photo"));
+      });
+    }).catch(() => toast("That project could not be imported."));
   }
 
   function resumeLast(){
@@ -534,7 +650,7 @@
   }
 
   function placeImage(imgEl, name, source, nativeW, nativeH){
-    const scale = Math.min(1, MAX_DIM / Math.max(nativeW, nativeH));
+    const scale = Math.min(1, PROXY_EDGE / Math.max(nativeW, nativeH));
     const w = Math.max(1, Math.round(nativeW * scale));
     const h = Math.max(1, Math.round(nativeH * scale));
     resetDoc(w, h, "#ffffff");
@@ -806,7 +922,7 @@
     }
   }
 
-  function flatten(){
+  function flattenNow(){
     if(!docW) return Promise.resolve(false);
     const url = exportDataURL("png", 1, 1);
     if(!url) return Promise.resolve(false);
@@ -833,6 +949,19 @@
       img.onerror = () => resolve(false);
       img.src = url;
     });
+  }
+
+  function flatten(){
+    if(!docW) return Promise.resolve(false);
+    const layers = canvas.getObjects().length;
+    if(layers < 2) return flattenNow();
+    return ui.confirm({
+      title: "Flatten photo?",
+      body: "This bakes all " + layers + " layers into one image and discards " +
+        "their names, order and editability. Undo can bring the layers back " +
+        "until you close the photo. Export or save first if you may need them.",
+      ok: "Flatten"
+    }).then(yes => yes ? flattenNow() : false);
   }
 
   /* ------------------------------------------------------------- transform */
@@ -923,7 +1052,69 @@
     if(!img.photoTone || typeof img.photoTone !== "object") img.photoTone = { look: "original", manual: {} };
     if(!img.photoTone.manual) img.photoTone.manual = {};
     if(!img.photoTone.look) img.photoTone.look = "original";
+    if(!img.photoTone.curves) img.photoTone.curves = {};
+    if(!img.photoTone.levels) img.photoTone.levels = { black: 0, white: 255, gamma: 1 };
     return img.photoTone;
+  }
+
+  const CURVE_CHANNELS = ["rgb", "r", "g", "b"];
+  const CURVE_DEFAULT = [[0, 0], [255, 255]];
+  const CURVE_S = [[0, 0], [56, 34], [128, 128], [200, 224], [255, 255]];
+
+  function curvePoints(tone, channel){
+    const curves = tone && tone.curves || {};
+    const points = curves[channel];
+    return Array.isArray(points) && points.length >= 2 ? points : CURVE_DEFAULT;
+  }
+
+  function curveValue(points, value){
+    const x = clamp(Number(value) || 0, 0, 255);
+    const sorted = points.slice().sort((a, b) => a[0] - b[0]);
+    if(x <= sorted[0][0]) return clamp(sorted[0][1], 0, 255);
+    for(let i = 1; i < sorted.length; i++){
+      const a = sorted[i - 1];
+      const b = sorted[i];
+      if(x <= b[0]){
+        const span = b[0] - a[0] || 1;
+        return clamp(a[1] + (b[1] - a[1]) * (x - a[0]) / span, 0, 255);
+      }
+    }
+    return clamp(sorted[sorted.length - 1][1], 0, 255);
+  }
+
+  function curvesActive(tone){
+    if(!tone) return false;
+    const levels = tone.levels || {};
+    if(Number(levels.black) > 0 || Number(levels.white) < 255 ||
+      Math.abs((Number(levels.gamma) || 1) - 1) > 0.001) return true;
+    return CURVE_CHANNELS.some(channel => {
+      const points = curvePoints(tone, channel);
+      return points.length > 2 || points.some((p, i) =>
+        Math.abs(p[0] - CURVE_DEFAULT[i]?.[0]) > 0.5 ||
+        Math.abs(p[1] - CURVE_DEFAULT[i]?.[1]) > 0.5);
+    });
+  }
+
+  function curveLut(tone){
+    if(!CurvesFilter || !curvesActive(tone)) return null;
+    const levels = tone.levels || {};
+    const black = clamp(Number(levels.black) || 0, 0, 254);
+    const white = clamp(Number(levels.white) || 255, black + 1, 255);
+    const gamma = clamp(Number(levels.gamma) || 1, 0.1, 4);
+    function build(channel){
+      const rgb = curvePoints(tone, "rgb");
+      const points = channel === "rgb" ? null : curvePoints(tone, channel);
+      const out = new Array(256);
+      for(let i = 0; i < 256; i++){
+        let value = (i - black) / (white - black);
+        value = Math.pow(clamp(value, 0, 1), 1 / gamma) * 255;
+        value = curveValue(rgb, value);
+        if(points) value = curveValue(points, value);
+        out[i] = Math.round(value);
+      }
+      return out;
+    }
+    return { lutR: build("r"), lutG: build("g"), lutB: build("b") };
   }
 
   /* One filter stack built from the preset ("look") plus the manual sliders, so
@@ -935,6 +1126,9 @@
     const out = [];
     const add = filter => { if(filter) out.push(filter); };
     const number = value => (isFinite(value) ? Number(value) : 0);
+
+    const lut = curveLut(tone);
+    if(lut) add(new CurvesFilter(lut));
 
     const brightness = clamp(number(look.brightness) + number(manual.brightness) / 100, -1, 1);
     const contrast = clamp(number(look.contrast) + number(manual.contrast) / 100, -1, 1);
@@ -1012,10 +1206,50 @@
   function resetAdjust(){
     const img = mainImage();
     if(!img){ toast("Select a photo layer first."); return false; }
-    img.photoTone = { look: "original", manual: {} };
+    img.photoTone = { look: "original", manual: {}, curves: {}, levels: { black: 0, white: 255, gamma: 1 } };
     rebuild(img);
     commit("Reset adjustments");
     refreshInspector();
+    return true;
+  }
+
+  function curveChannel(){
+    const el = $("#photo-curve-channel");
+    return el && CURVE_CHANNELS.indexOf(el.value) >= 0 ? el.value : "rgb";
+  }
+
+  function applySCurve(){
+    const img = mainImage();
+    if(!img){ toast("Select a photo layer first."); return false; }
+    const tone = toneOf(img);
+    tone.curves[curveChannel()] = CURVE_S.map(point => point.slice());
+    rebuild(img);
+    commit("Curves · S-curve");
+    refreshInspector();
+    return true;
+  }
+
+  function resetCurves(){
+    const img = mainImage();
+    if(!img){ toast("Select a photo layer first."); return false; }
+    const tone = toneOf(img);
+    tone.curves = {};
+    tone.levels = { black: 0, white: 255, gamma: 1 };
+    rebuild(img);
+    commit("Reset curves and levels");
+    refreshInspector();
+    return true;
+  }
+
+  function setLevel(name, value){
+    const img = mainImage();
+    if(!img || ["black", "white", "gamma"].indexOf(name) < 0) return false;
+    const tone = toneOf(img);
+    const number = Number(value);
+    if(!isFinite(number)) return false;
+    tone.levels[name] = name === "gamma" ? clamp(number, 0.1, 4) : clamp(Math.round(number), 0, 255);
+    if(tone.levels.black >= tone.levels.white) tone.levels.white = Math.min(255, tone.levels.black + 1);
+    rebuild(img);
     return true;
   }
 
@@ -1291,6 +1525,7 @@
     width = Math.max(1, Math.min(docW - left, width));
     height = Math.max(1, Math.min(docH - top, height));
 
+    if(active && !active.preCrop) active.preCrop = capture();
     removeCrop();
     canvas.getObjects().forEach(o => {
       o.left = (o.left || 0) - left;
@@ -1306,6 +1541,45 @@
     applyZoom();
     commit("Crop");
     refreshInspector();
+  }
+
+  /* Crop and canvas resize keep the pre-edit snapshot on the tab and in the
+     saved project. The button restores it, so neither operation is a dead end. */
+  function reCrop(){
+    const saved = active && active.preCrop;
+    if(!saved){ toast("There is no earlier crop to restore."); return false; }
+    if(cropEl) removeCrop();
+    restore(saved, true);
+    active.preCrop = null;
+    setTool("crop");
+    toast("Earlier crop restored — adjust it and apply again.");
+    return true;
+  }
+
+  function resizeCanvas(width, height){
+    if(!docW) return false;
+    const w = Math.max(1, Math.round(Number(width) || docW));
+    const h = Math.max(1, Math.round(Number(height) || docH));
+    if(w === docW && h === docH) return false;
+    if(active && !active.preResize) active.preResize = capture();
+    docW = w;
+    docH = h;
+    if(active){ active.docW = docW; active.docH = docH; }
+    autoFit = true;
+    if(stage.clientWidth) fitZoom();
+    applyZoom();
+    commit("Resize canvas");
+    refreshInspector();
+    return true;
+  }
+
+  function reResize(){
+    const saved = active && active.preResize;
+    if(!saved){ toast("There is no earlier canvas size to restore."); return false; }
+    restore(saved);
+    active.preResize = null;
+    toast("Earlier canvas size restored.");
+    return true;
   }
 
   function cancelCrop(){
@@ -1556,6 +1830,25 @@
       const look = toneOf(target).look;
       $$(".pp-preset", presetsHost).forEach(b => b.classList.toggle("on", b.dataset.preset === look));
     }
+    const levels = target ? toneOf(target).levels : { black: 0, white: 255, gamma: 1 };
+    [["photo-level-black", "black"], ["photo-level-white", "white"]].forEach(pair => {
+      const input = $("#" + pair[0]);
+      if(input){
+        input.disabled = !target;
+        input.value = String(levels[pair[1]]);
+      }
+      const out = $("#" + pair[0] + "-v");
+      if(out) out.textContent = String(levels[pair[1]]);
+    });
+    const gamma = $("#photo-level-gamma");
+    if(gamma){
+      gamma.disabled = !target;
+      gamma.value = String(Math.round((levels.gamma || 1) * 100));
+    }
+    const gammaOut = $("#photo-level-gamma-v");
+    if(gammaOut) gammaOut.textContent = Number(levels.gamma || 1).toFixed(2);
+    const curveButton = $("#photo-curve-reset");
+    if(curveButton) curveButton.disabled = !target;
   }
 
   function syncText(o){
@@ -1600,6 +1893,11 @@
     const value = selected ? Math.round((selected.opacity == null ? 1 : selected.opacity) * 100) : 100;
     input.value = String(value);
     if(out) out.textContent = String(value);
+    const blend = $("#photo-blend");
+    if(blend){
+      blend.disabled = !selected;
+      blend.value = selected && selected.globalCompositeOperation ? selected.globalCompositeOperation : "source-over";
+    }
   }
 
   function syncCanvas(){
@@ -1609,6 +1907,14 @@
     if(size) size.textContent = has
       ? docW + " × " + docH + " px" + (canvas.backgroundColor ? "" : " · transparent")
       : "No canvas";
+    const width = $("#photo-canvas-w");
+    const height = $("#photo-canvas-h");
+    if(width){ width.disabled = !has; if(has) width.value = String(docW); }
+    if(height){ height.disabled = !has; if(has) height.value = String(docH); }
+    const resize = $("#photo-canvas-apply");
+    if(resize) resize.disabled = !has;
+    const revert = $("#photo-canvas-revert");
+    if(revert) revert.disabled = !(active && active.preResize);
     if(bg){
       bg.disabled = !has;
       if(typeof canvas.backgroundColor === "string") bg.value = colorValue(canvas.backgroundColor, "#ffffff");
@@ -1813,6 +2119,132 @@
     return options;
   }
 
+  function batchExport(){
+    const api = photoApi();
+    if(!api){ toast("Saved photos live in the desktop app."); return; }
+    api.list().then(projects => {
+      const body = document.createElement("div");
+      const hint = document.createElement("p");
+      hint.className = "pp-hint";
+      hint.textContent = "Choose the open photos and saved projects to export.";
+      body.appendChild(hint);
+      const rows = [];
+      if(tabs.length){
+        const title = document.createElement("h4");
+        title.textContent = "Open photos";
+        body.appendChild(title);
+        tabs.forEach(tab => {
+          const row = document.createElement("label");
+          row.className = "pp-check";
+          const box = document.createElement("input");
+          box.type = "checkbox";
+          box.value = "tab:" + tabs.indexOf(tab);
+          const name = document.createElement("span");
+          name.textContent = tab.name || "Photo";
+          row.append(box, name);
+          body.appendChild(row);
+          rows.push({ box, kind: "tab", tab });
+        });
+      }
+      if(projects.length){
+        const title = document.createElement("h4");
+        title.textContent = "Saved projects";
+        body.appendChild(title);
+        projects.forEach(item => {
+          const row = document.createElement("label");
+          row.className = "pp-check";
+          const box = document.createElement("input");
+          box.type = "checkbox";
+          box.value = "project:" + item.id;
+          const name = document.createElement("span");
+          name.textContent = (item.name || "Photo") + (item.pinned ? " · pinned" : "");
+          row.append(box, name);
+          body.appendChild(row);
+          rows.push({ box, kind: "project", id: item.id, name: item.name || "Photo" });
+        });
+      }
+      if(!rows.length){
+        toast("There are no photos to export.");
+        return;
+      }
+      const fields = document.createElement("div");
+      fields.className = "pp-row";
+      const fmt = document.createElement("select");
+      [["png", "PNG"], ["jpeg", "JPEG"]].forEach(pair => {
+        const option = document.createElement("option");
+        option.value = pair[0];
+        option.textContent = pair[1];
+        fmt.appendChild(option);
+      });
+      const scale = document.createElement("select");
+      scale.innerHTML = "<option value=\"1\">1×</option><option value=\"2\">2×</option><option value=\"native\">Original size</option>";
+      fields.append(fmt, scale);
+      body.appendChild(fields);
+      ui.modal({
+        title: "Batch export",
+        body,
+        actions: [
+          { label: "Cancel" },
+          { label: "Export selected", primary: true, getValue: () => ({
+              picks: rows.filter(row => row.box.checked),
+              format: fmt.value,
+              scale: scale.value
+            }) }
+        ]
+      }).then(opts => {
+        if(!opts || !opts.picks.length){ if(opts) toast("Select at least one photo."); return; }
+        runBatch(opts.picks, opts.format, opts.scale).catch(() => toast("Batch export failed."));
+      });
+    }).catch(() => toast("Saved photos could not be listed."));
+  }
+
+  async function runBatch(picks, format, scale){
+    const original = active;
+    const results = [];
+    for(let index = 0; index < picks.length; index++){
+      const pick = picks[index];
+      toast("Exporting " + (index + 1) + " of " + picks.length + "…");
+      try {
+        let tab = pick.tab;
+        let opened = null;
+        if(pick.kind === "project"){
+          opened = tabs.length;
+          const ok = await openProject(pick.id);
+          if(!ok) throw new Error("project could not be opened");
+          tab = tabs[tabs.length - 1];
+        } else {
+          activate(tab);
+        }
+        const value = scale === "native" ? "native" : Number(scale) || 1;
+        const url = exportDataURL(format, 0.92, value);
+        if(!url) throw new Error("empty image");
+        const base = String(tab && tab.name || pick.name || "photo")
+          .replace(/\.[a-z0-9]{1,5}$/i, "").replace(/[\\/:*?"<>|]+/g, "-");
+        const suffix = format === "jpeg" ? ".jpg" : ".png";
+        downloadDataUrl(base + "-batch-" + (index + 1) + suffix, url);
+        results.push({ name: base, ok: true });
+        if(opened != null && tabs.length > opened){
+          closeTab(tabs[tabs.length - 1]);
+        }
+      } catch(e){
+        results.push({ name: pick.name || (pick.tab && pick.tab.name) || "Photo", ok: false, error: String((e && e.message) || e) });
+      }
+    }
+    if(original && tabs.indexOf(original) >= 0) activate(original);
+    const failed = results.filter(result => !result.ok);
+    const body = document.createElement("div");
+    const summary = document.createElement("p");
+    summary.textContent = results.length - failed.length + " exported · " + failed.length + " failed";
+    body.appendChild(summary);
+    failed.forEach(result => {
+      const line = document.createElement("p");
+      line.className = "pp-hint";
+      line.textContent = result.name + " — " + (result.error || "could not be exported");
+      body.appendChild(line);
+    });
+    ui.modal({ title: "Batch export finished", body, actions: [{ label: "Close" }] });
+  }
+
   function exportPhoto(){
     if(!docW){ toast("Open a photo first."); return; }
     if(cropEl){ toast("Apply or cancel the crop first."); return; }
@@ -1899,6 +2331,24 @@
     });
   }
 
+  /* A data URL becomes a Blob directly. `fetch()` would be simpler but it is a
+     network API; the page's CSP allows none, so the canvas result is decoded
+     here instead. */
+  function dataUrlBlob(url){
+    const text = String(url);
+    const at = text.indexOf(",");
+    if(at < 0) return null;
+    const meta = text.slice(0, at);
+    const mime = (meta.match(/^data:([^;,]+)/) || [])[1] || "image/png";
+    if(/;base64/i.test(meta)){
+      const bin = atob(text.slice(at + 1));
+      const bytes = new Uint8Array(bin.length);
+      for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: mime });
+    }
+    return new Blob([decodeURIComponent(text.slice(at + 1))], { type: mime });
+  }
+
   function copyImage(){
     if(!docW){ toast("Open a photo first."); return; }
     const url = exportDataURL("png", 1, 1);
@@ -1907,8 +2357,9 @@
       toast("This window cannot copy images.");
       return;
     }
-    fetch(url).then(response => response.blob())
-      .then(blob => navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]))
+    const blob = dataUrlBlob(url);
+    if(!blob){ toast("The clipboard refused the image."); return; }
+    navigator.clipboard.write([new ClipboardItem({ "image/png": blob })])
       .then(() => toast("Image copied to the clipboard"))
       .catch(() => toast("The clipboard refused the image."));
   }
@@ -2034,6 +2485,15 @@
   on("photo-empty-open", "click", pickFile);
   on("photo-new", "click", newCanvas);
   on("photo-recent", "click", openRecent);
+  on("photo-batch", "click", batchExport);
+  on("photo-import-project", "click", () => {
+    const input = $("#photo-project-file");
+    if(input){ input.value = ""; input.click(); }
+  });
+  on("photo-project-file", "change", e => {
+    const file = e.target.files && e.target.files[0];
+    if(file) importProjectFile(file);
+  });
   on("photo-resume", "click", resumeLast);
   on("photo-export", "click", exportPhoto);
   on("photo-copy", "click", copyImage);
@@ -2105,6 +2565,7 @@
 
   on("photo-crop-apply", "click", applyCrop);
   on("photo-crop-cancel", "click", cancelCrop);
+  on("photo-crop-readjust", "click", reCrop);
   on("photo-crop-ratio", "change", e => setCropRatio(e.target.value));
 
   on("photo-dup", "click", duplicateObject);
@@ -2113,11 +2574,42 @@
   on("photo-rotate-l", "click", () => rotateDoc(-1));
   on("photo-rotate-r", "click", () => rotateDoc(1));
   on("photo-flatten", "click", flatten);
+  on("photo-group", "click", groupSelection);
+  on("photo-ungroup", "click", ungroupSelection);
+  on("photo-mask", "click", toggleMask);
   on("photo-revert", "click", revertPhoto);
 
   on("photo-auto", "click", autoEnhance);
   on("photo-vignette", "click", addVignette);
   on("photo-reset-adj", "click", resetAdjust);
+  on("photo-curve-s", "click", applySCurve);
+  on("photo-curve-reset", "click", resetCurves);
+  ["black", "white"].forEach(name => {
+    const input = $("#photo-level-" + name);
+    const out = $("#photo-level-" + name + "-v");
+    if(!input) return;
+    input.addEventListener("input", () => {
+      if(out) out.textContent = input.value;
+      setLevel(name, input.value);
+    });
+    input.addEventListener("change", () => {
+      if(mainImage()) commit("Levels " + name);
+      refreshInspector();
+    });
+  });
+  const gammaInput = $("#photo-level-gamma");
+  const gammaOut = $("#photo-level-gamma-v");
+  if(gammaInput){
+    gammaInput.addEventListener("input", () => {
+      const value = Number(gammaInput.value) / 100;
+      if(gammaOut) gammaOut.textContent = value.toFixed(2);
+      setLevel("gamma", value);
+    });
+    gammaInput.addEventListener("change", () => {
+      if(mainImage()) commit("Levels gamma");
+      refreshInspector();
+    });
+  }
 
   ADJUST_NAMES.forEach(name => {
     const input = $("#photo-adj-" + name);
@@ -2219,6 +2711,15 @@
   on("photo-opacity", "change", () => {
     if(canvas.getActiveObject()) commit("Layer opacity");
   });
+  on("photo-blend", "change", e => setBlend(e.target.value));
+
+  on("photo-canvas-apply", "click", () => {
+    const width = $("#photo-canvas-w");
+    const height = $("#photo-canvas-h");
+    if(!width || !height) return;
+    resizeCanvas(width.value, height.value);
+  });
+  on("photo-canvas-revert", "click", reResize);
 
   on("photo-straighten", "input", e => straighten(e.target.value));
   on("photo-straighten", "change", () => {
@@ -2402,6 +2903,79 @@
     };
   }
 
+  function groupSelection(){
+    const objects = canvas.getActiveObjects ? canvas.getActiveObjects() : [];
+    const picked = objects.filter(o => o && !o.photoLocked);
+    if(picked.length < 2){ toast("Select two or more unlocked layers to group."); return null; }
+    if(!fabric.Group){ toast("The canvas engine cannot group layers."); return null; }
+    canvas.discardActiveObject();
+    picked.forEach(o => canvas.remove(o));
+    const group = new fabric.Group(picked, { photoLabel: "Group of " + picked.length });
+    group.set({ left: group.left, top: group.top });
+    canvas.add(group);
+    canvas.setActiveObject(group);
+    canvas.requestRenderAll();
+    commit("Group layers");
+    refreshInspector();
+    return group;
+  }
+
+  function ungroupSelection(){
+    const group = canvas.getActiveObject();
+    if(!(fabric.Group && group instanceof fabric.Group)){
+      toast("Select a group first.");
+      return false;
+    }
+    const children = group.getObjects ? group.getObjects().slice() : [];
+    canvas.remove(group);
+    children.forEach(child => {
+      const point = fabric.util.transformPoint(
+        new fabric.Point(child.left || 0, child.top || 0),
+        group.calcTransformMatrix ? group.calcTransformMatrix() : [1, 0, 0, 1, 0, 0]
+      );
+      child.set({ left: point.x, top: point.y, angle: (child.angle || 0) + (group.angle || 0) });
+      child.setCoords();
+      canvas.add(child);
+    });
+    canvas.requestRenderAll();
+    commit("Ungroup layers");
+    refreshInspector();
+    return true;
+  }
+
+  function setBlend(mode){
+    const o = canvas.getActiveObject();
+    if(!o) return false;
+    const value = mode || "source-over";
+    o.globalCompositeOperation = value;
+    canvas.requestRenderAll();
+    commit(value === "source-over" ? "Blend normal" : "Blend " + value);
+    refreshInspector();
+    return true;
+  }
+
+  function toggleMask(){
+    const o = canvas.getActiveObject();
+    if(!o){ toast("Select a layer to mask."); return false; }
+    if(o.clipPath){
+      o.clipPath = null;
+      canvas.requestRenderAll();
+      commit("Remove mask");
+      refreshInspector();
+      return true;
+    }
+    const w = (o.width || 1) * Math.abs(o.scaleX || 1);
+    const h = (o.height || 1) * Math.abs(o.scaleY || 1);
+    o.clipPath = new fabric.Circle({
+      radius: Math.max(4, Math.min(w, h) * 0.32),
+      left: 0, top: 0, originX: "center", originY: "center"
+    });
+    canvas.requestRenderAll();
+    commit("Apply mask");
+    refreshInspector();
+    return true;
+  }
+
   if(App.palette && App.palette.add){
     App.palette.add({ label: "Open a photo in Photos", hint: "Photos", run: paletteCommand(pickFile) });
     App.palette.add({ label: "New blank canvas in Photos", hint: "Photos", run: paletteCommand(newCanvas) });
@@ -2427,6 +3001,41 @@
     paintSaved();
   }
 
+  function selectAllObjects(){
+    if(!canvas) return false;
+    const objects = canvas.getObjects();
+    if(!objects.length) return false;
+    canvas.discardActiveObject();
+    if(objects.length > 1){
+      const selection = new fabric.ActiveSelection(objects, { canvas: canvas });
+      canvas.setActiveObject(selection);
+    } else canvas.setActiveObject(objects[0]);
+    canvas.requestRenderAll();
+    refreshInspector();
+    return true;
+  }
+
+  function selectObjectAt(index){
+    if(!canvas) return false;
+    const objects = canvas.getObjects();
+    const picked = objects[Math.max(0, Math.min(objects.length - 1, Number(index) || 0))];
+    if(!picked) return false;
+    selectObject(picked);
+    return true;
+  }
+
+  function brushStrokeProbe(){
+    if(!canvas) return 0;
+    const started = performance.now();
+    const path = new fabric.Path("M 40 40 Q 120 20 220 80 T 380 120", {
+      fill: null, stroke: "#f2c35b", strokeWidth: 12, strokeLineCap: "round",
+      photoLabel: "Brush stroke"
+    });
+    canvas.add(path);
+    canvas.renderAll();
+    return Math.round((performance.now() - started) * 10) / 10;
+  }
+
   App.apps.photos = {
     show,
     refresh: show,
@@ -2450,7 +3059,36 @@
     applyPreset,
     autoEnhance,
     resetAdjust,
+    applySCurve,
+    resetCurves,
+    setLevel,
     duplicateObject,
+    groupSelection,
+    ungroupSelection,
+    setBlend,
+    toggleMask,
+    selectAll: selectAllObjects,
+    selectObjectAt,
+    brushStrokeProbe,
+    blend: () => {
+      const o = canvas && canvas.getActiveObject();
+      return o ? (o.globalCompositeOperation || "source-over") : null;
+    },
+    masked: () => {
+      const o = canvas && canvas.getActiveObject();
+      return !!(o && o.clipPath);
+    },
+    curves: () => {
+      const img = mainImage();
+      return img ? toneOf(img).curves : null;
+    },
+    resizeCanvas,
+    reCrop,
+    reResize,
+    crop: applyCrop,
+    batchExport,
+    exportProject,
+    importProjectFile,
     setCropRatio,
     cropRatio: () => cropRatio,
     exportDataURL,
