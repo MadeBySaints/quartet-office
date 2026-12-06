@@ -230,10 +230,14 @@ using System;
 using System.Runtime.InteropServices;
 
 public static class QuartetWin32 {
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
 }
 '@
 
@@ -242,7 +246,11 @@ function Test-Visible {
   if ($Element.Current.IsOffscreen) { return $false }
   $handle = $Element.Current.NativeWindowHandle
   if ($handle -eq 0) { return $true }
-  return [QuartetWin32]::IsWindowVisible([IntPtr]$handle)
+  if (-not [QuartetWin32]::IsWindowVisible([IntPtr]$handle)) { return $false }
+  $rect = [QuartetWin32+RECT]::new()
+  if (-not [QuartetWin32]::GetWindowRect([IntPtr]$handle, [ref]$rect)) { return $false }
+  if ($rect.Right -le $rect.Left -or $rect.Bottom -le $rect.Top) { return $false }
+  return $true
 }
 
 function Get-SetupWindow {
@@ -266,7 +274,7 @@ function Wait-SetupWindow {
 }
 
 function Find-UiElement {
-  param($Window, [string]$ControlType, [string]$NameLike, [string]$ClassNameLike = "*")
+  param($Window, [string]$ControlType, [string]$NameLike, [string]$ClassNameLike = "*", [bool]$ExcludeCheckBox = $false)
   if ($null -eq $Window) { return $null }
   if ($ControlType -eq "Any") {
     $condition = [System.Windows.Automation.Condition]::TrueCondition
@@ -285,6 +293,9 @@ function Find-UiElement {
   foreach ($element in $elements) {
     # NSIS controls map to Pane or Button depending on the theme, and hidden
     # pages stay in the tree, so match any type and require a visible handle.
+    # The legacy checkbox text contains "installs", so button lookups must skip
+    # checkboxes or "*Install*" toggles the cleanup box instead of advancing.
+    if ($ExcludeCheckBox -and $element.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox) { continue }
     if ($element.Current.Name -like $NameLike -and
         $element.Current.ClassName -like $ClassNameLike -and
         (Test-Visible $element)) { return $element }
@@ -308,7 +319,7 @@ function Wait-Button {
   $deadline = (Get-Date).AddSeconds($Seconds)
   while ((Get-Date) -lt $deadline) {
     foreach ($label in $Names) {
-      $button = Find-UiElement $Window "Any" ("*" + $label + "*") "Button"
+      $button = Find-UiElement $Window "Any" $label "Button" $true
       if ($null -ne $button -and [QuartetWin32]::IsWindowEnabled([IntPtr]$button.Current.NativeWindowHandle)) {
         return $button
       }
@@ -364,30 +375,35 @@ function Install-Interactive {
   $process = Start-Process -FilePath $setup -ArgumentList ("/D=" + $installDir) -PassThru
   $window = Wait-SetupWindow $process 120
 
-  $legacy = $null
+  $checkbox = $null
   for ($step = 0; $step -lt 6; $step++) {
-    $legacy = Find-UiElement $window "Any" "*Quartet 2.4.1 installed*"
-    if ($null -ne $legacy) { break }
-    $next = Find-UiElement $window "Any" "*Next*" "Button"
+    # The checkbox is the marker for the active legacy page; hidden pages keep
+    # their controls in the tree, so a hit test is what distinguishes them.
+    $checkbox = Find-UiElement $window "Any" "Remove the old Quartet program installs (your documents stay)" "Button"
+    if ($null -ne $checkbox) { break }
+    $next = Find-UiElement $window "Any" "Next >" "Button" $true
     if ($null -ne $next) {
       Invoke-UiElement $next
-      $legacy = Wait-Text $window "*Quartet 2.4.1 installed*" 5
-      if ($null -ne $legacy) { break }
+      $deadline = (Get-Date).AddSeconds(5)
+      while ((Get-Date) -lt $deadline) {
+        $checkbox = Find-UiElement $window "Any" "Remove the old Quartet program installs (your documents stay)" "Button"
+        if ($null -ne $checkbox) { break }
+        Start-Sleep -Milliseconds 250
+      }
+      if ($null -ne $checkbox) { break }
     } else {
       Start-Sleep -Milliseconds 500
     }
   }
-  Assert-True ($null -ne $legacy) "The interactive setup never showed the legacy cleanup page."
+  Assert-True ($null -ne $checkbox) "The interactive setup never showed the legacy cleanup page."
   Write-Host "[interactive] legacy page found"
 
-  $checkbox = Find-UiElement $window "Any" "*Remove the old Quartet*" "Button"
-  Assert-True ($null -ne $checkbox) "The legacy cleanup checkbox is missing."
   Assert-True ((Get-CheckState $checkbox) -eq 1) "The legacy cleanup checkbox is not checked by default."
   Write-Host "[interactive] cleanup checkbox is checked"
 
   # MUI labels the last page before InstFiles "Install", and our custom page
   # sits after the directory page, so accept either label here.
-  $action = Wait-Button $window @("Install", "Next") 30
+  $action = Wait-Button $window @("Install", "Next >") 30
   Write-Host ("[interactive] advancing with '" + $action.Current.Name + "'")
   Invoke-UiElement $action
   Start-Sleep -Milliseconds 700
@@ -405,9 +421,9 @@ function Install-Interactive {
       if ($process.HasExited) { throw ("The setup exited before Finish with " + $process.ExitCode) }
       $current = Get-SetupWindow $process.Id
       if ($null -eq $current) { Start-Sleep -Milliseconds 500; continue }
-      $finish = Find-UiElement $current "Any" "*Finish*" "Button"
+      $finish = Find-UiElement $current "Any" "Finish" "Button" $true
       if ($null -ne $finish) { break }
-      $retry = Find-UiElement $current "Any" "*Install*" "Button"
+      $retry = Find-UiElement $current "Any" "Install" "Button" $true
       if ($null -ne $retry -and $clicks -lt 5) {
         Write-Host ("[interactive] Install still present, enabled=" + $retry.Current.IsEnabled + "; attempt " + ($clicks + 1))
         if ($retry.Current.IsEnabled) {
@@ -428,7 +444,7 @@ function Install-Interactive {
   } else {
     $finish = $action
   }
-  $run = Find-UiElement $window "Any" "*Run*" "Button"
+  $run = Find-UiElement $window "Any" "Run Quartet Office" "Button"
   if ($null -ne $run) {
     if ((Get-CheckState $run) -eq 1) { Invoke-UiElement $run }
   }
