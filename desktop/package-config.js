@@ -28,24 +28,9 @@ const FILES = [
    registers these as Open With entries: it never takes over the user's
    default handler. */
 const ASSOCIATIONS = {
-  docs: [{
-    ext: "docx",
-    progId: "Quartet.Docs.Document",
-    description: "Quartet document",
-    commandText: "Open with Quartet Docs"
-  }],
-  sheets: [{
-    ext: "xlsx",
-    progId: "Quartet.Sheets.Workbook",
-    description: "Quartet workbook",
-    commandText: "Open with Quartet Sheets"
-  }],
-  slides: [{
-    ext: "pptx",
-    progId: "Quartet.Slides.Presentation",
-    description: "Quartet presentation",
-    commandText: "Open with Quartet Slides"
-  }]
+  docs: [{ ext: "docx", progId: "Quartet.Docs.Document" }],
+  sheets: [{ ext: "xlsx", progId: "Quartet.Sheets.Workbook" }],
+  slides: [{ ext: "pptx", progId: "Quartet.Slides.Presentation" }]
 };
 
 module.exports = { APPS, FILES, ASSOCIATIONS };

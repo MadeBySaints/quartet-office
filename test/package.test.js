@@ -32,13 +32,25 @@ test("associations cover the three native formats only", () => {
 
 test("the installer registers Open With entries and removes them, never the default", () => {
   Object.keys(ASSOCIATIONS).forEach(key => {
+    const assoc = ASSOCIATIONS[key][0];
     const include = fs.readFileSync(path.join(ROOT, "build", "assoc-" + key + ".nsh"), "utf8");
-    assert.match(include, /OpenWithProgids/);
-    assert.match(include, /customUnInstall/);
-    assert.match(include, /DeleteRegValue/);
-    assert.doesNotMatch(include, new RegExp('Software\\\\\\\\Classes\\\\\\\\.' + ASSOCIATIONS[key][0].ext + '" ""'));
+    assert.ok(include.includes('WriteRegNone HKCU "Software\\Classes\\.' + assoc.ext + '\\OpenWithProgids" "' + assoc.progId + '"'),
+      key + " must add an Open With entry for " + assoc.ext);
+    assert.ok(include.includes('DeleteRegValue HKCU "Software\\Classes\\.' + assoc.ext + '\\OpenWithProgids" "' + assoc.progId + '"'),
+      key + " must remove its Open With entry");
+    assert.ok(include.includes('DeleteRegKey HKCU "Software\\Classes\\' + assoc.progId + '"'),
+      key + " must remove its ProgID");
+    assert.doesNotMatch(include, new RegExp('WriteReg\\w* HKCU "Software\\\\Classes\\\\.' + assoc.ext + '" ""'),
+      key + " must not write the default handler");
+    assert.ok(include.includes('DeleteRegValue HKCU "Software\\Classes\\.' + assoc.ext + '" ""'),
+      key + " must clear its own default on uninstall");
   });
-  const builder = fs.readFileSync(path.join(ROOT, "desktop", "package-installers.js"), "utf8");
-  assert.doesNotMatch(builder, /fileAssociations\s*:/);
-  assert.match(builder, /assoc-" \+ key \+ "\.nsh/);
+  const apps = fs.readFileSync(path.join(ROOT, "desktop", "package-apps.js"), "utf8");
+  const installers = fs.readFileSync(path.join(ROOT, "desktop", "package-installers.js"), "utf8");
+  [apps, installers].forEach(source => {
+    assert.match(source, /require\("\.\/package-config\.js"\)/);
+    assert.match(source, /files: FILES/);
+  });
+  assert.doesNotMatch(installers, /fileAssociations\s*:/);
+  assert.match(installers, /assoc-" \+ key \+ "\.nsh/);
 });

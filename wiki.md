@@ -295,7 +295,8 @@ adds the app's native format to the Open With list: `.docx` for Docs, `.xlsx`
 for Sheets, `.pptx` for Slides; Office and Photos add none. It never writes the
 file type's default handler, so the user's current app stays the default until
 they choose Quartet; `build/assoc-*.nsh` removes the Open With entries on
-uninstall. A document opened this way arrives on the command line and is
+uninstall and clears the file type's default value only when it points at
+Quartet's own ProgID. A document opened this way arrives on the command line and is
 imported by the matching app (`quartet:open-associated`). Until a signing
 certificate is configured, SmartScreen shows "Windows protected your PC" for
 both the setup and the portable exe; that is expected, not a build failure.
@@ -684,7 +685,7 @@ association; a clean-VM install is still a manual check:
 ```bash
 npm run installer -- docs
 ls "dist/installers/docs/Quartet Docs Setup 2.4.1.exe"
-grep -E "APP_ASSOCIATE|oneClick|perMachine" dist/installers/docs/builder-debug.yml
+grep -E "assoc-docs|OpenWith|oneClick|perMachine" dist/installers/docs/builder-debug.yml
 ```
 
 **Icons actually differ** — extract each exe's icon and compare:

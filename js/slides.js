@@ -1559,7 +1559,8 @@
   /* A .pptx handed to the app by the shell opens as a new deck. */
   if(window.desktop && window.desktop.onOpenAssociated){
     window.desktop.onOpenAssociated(payload => {
-      if(!payload || payload.ext !== ".pptx" || !payload.ok) return;
+      if(!payload || payload.ext !== ".pptx") return;
+      if(!payload.ok){ if(payload.error) toast(payload.error); return; }
       importPptxResponse(payload);
     });
   }

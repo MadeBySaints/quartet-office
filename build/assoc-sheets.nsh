@@ -12,5 +12,8 @@
 
 !macro customUnInstall
   DeleteRegValue HKCU "Software\Classes\.xlsx\OpenWithProgids" "Quartet.Sheets.Workbook"
+  ReadRegStr $R9 HKCU "Software\Classes\.xlsx" ""
+  StrCmp $R9 "Quartet.Sheets.Workbook" 0 +2
+    DeleteRegValue HKCU "Software\Classes\.xlsx" ""
   DeleteRegKey HKCU "Software\Classes\Quartet.Sheets.Workbook"
 !macroend

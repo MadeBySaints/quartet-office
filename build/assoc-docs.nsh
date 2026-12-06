@@ -12,5 +12,8 @@
 
 !macro customUnInstall
   DeleteRegValue HKCU "Software\Classes\.docx\OpenWithProgids" "Quartet.Docs.Document"
+  ReadRegStr $R9 HKCU "Software\Classes\.docx" ""
+  StrCmp $R9 "Quartet.Docs.Document" 0 +2
+    DeleteRegValue HKCU "Software\Classes\.docx" ""
   DeleteRegKey HKCU "Software\Classes\Quartet.Docs.Document"
 !macroend

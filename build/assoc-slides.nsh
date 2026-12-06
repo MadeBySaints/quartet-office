@@ -12,5 +12,8 @@
 
 !macro customUnInstall
   DeleteRegValue HKCU "Software\Classes\.pptx\OpenWithProgids" "Quartet.Slides.Presentation"
+  ReadRegStr $R9 HKCU "Software\Classes\.pptx" ""
+  StrCmp $R9 "Quartet.Slides.Presentation" 0 +2
+    DeleteRegValue HKCU "Software\Classes\.pptx" ""
   DeleteRegKey HKCU "Software\Classes\Quartet.Slides.Presentation"
 !macroend

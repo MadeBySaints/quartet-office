@@ -2716,7 +2716,8 @@
   /* A .xlsx handed to the app by the shell opens as a new workbook. */
   if(window.desktop && window.desktop.onOpenAssociated){
     window.desktop.onOpenAssociated(payload => {
-      if(!payload || payload.ext !== ".xlsx" || !payload.ok) return;
+      if(!payload || payload.ext !== ".xlsx") return;
+      if(!payload.ok){ if(payload.error) toast(payload.error); return; }
       try { importAndOpen(payload.entries, payload.name); }
       catch(e){ toast("That workbook could not be read."); }
     });

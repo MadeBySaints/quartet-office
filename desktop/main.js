@@ -115,10 +115,13 @@ function deliverAssociatedFile(win, file){
   const send = () => {
     if(!readAssociatedFile || !win || win.isDestroyed()) return;
     readAssociatedFile(file).then(payload => {
-      if(payload && payload.ok){
-        win.webContents.send("quartet:open-associated", Object.assign({ ext: file.ext }, payload));
+      if(!payload || win.isDestroyed()) return;
+      win.webContents.send("quartet:open-associated", Object.assign({ ext: file.ext }, payload));
+    }).catch(() => {
+      if(!win.isDestroyed()){
+        win.webContents.send("quartet:open-associated", { ext: file.ext, ok: false, error: "That file could not be opened." });
       }
-    }).catch(() => {});
+    });
   };
   if(win.webContents.isLoading()) win.webContents.once("did-finish-load", send);
   else send();

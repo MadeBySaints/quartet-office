@@ -1605,7 +1605,8 @@
   /* A .docx handed to the app by the shell opens as a new document. */
   if(window.desktop && window.desktop.onOpenAssociated){
     window.desktop.onOpenAssociated(payload => {
-      if(!payload || payload.ext !== ".docx" || !payload.ok) return;
+      if(!payload || payload.ext !== ".docx") return;
+      if(!payload.ok){ if(payload.error) toast(payload.error); return; }
       importDocx(payload.parts, payload.media, payload.name, payload.skipped)
         .catch(() => toast("That Word document could not be imported."));
     });
