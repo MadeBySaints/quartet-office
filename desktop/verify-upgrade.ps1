@@ -320,11 +320,15 @@ function Install-Interactive {
   $toggle = $checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
   Assert-True ($toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) "The legacy cleanup checkbox is not checked by default."
 
-  $next = Wait-Button $window @("Next") 30
-  Invoke-UiElement $next
+  # MUI labels the last page before InstFiles "Install", and our custom page
+  # sits after the directory page, so accept either label here.
+  $action = Wait-Button $window @("Install", "Next") 30
+  Invoke-UiElement $action
   Start-Sleep -Milliseconds 700
 
-  $action = Wait-Button $window @("Install", "Finish") 120
+  if ($action.Current.Name -like "*Next*") {
+    $action = Wait-Button $window @("Install", "Finish") 120
+  }
   if ($action.Current.Name -like "*Install*") {
     Invoke-UiElement $action
     $finish = Wait-Button $window @("Finish") 300
