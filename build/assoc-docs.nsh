@@ -15,5 +15,8 @@
   ReadRegStr $R9 HKCU "Software\Classes\.docx" ""
   StrCmp $R9 "Quartet.Docs.Document" 0 +2
     DeleteRegValue HKCU "Software\Classes\.docx" ""
+  ReadRegStr $R9 HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.docx\UserChoice" "ProgId"
+  StrCmp $R9 "Quartet.Docs.Document" 0 +2
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.docx\UserChoice"
   DeleteRegKey HKCU "Software\Classes\Quartet.Docs.Document"
 !macroend

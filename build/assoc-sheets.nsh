@@ -15,5 +15,8 @@
   ReadRegStr $R9 HKCU "Software\Classes\.xlsx" ""
   StrCmp $R9 "Quartet.Sheets.Workbook" 0 +2
     DeleteRegValue HKCU "Software\Classes\.xlsx" ""
+  ReadRegStr $R9 HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.xlsx\UserChoice" "ProgId"
+  StrCmp $R9 "Quartet.Sheets.Workbook" 0 +2
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.xlsx\UserChoice"
   DeleteRegKey HKCU "Software\Classes\Quartet.Sheets.Workbook"
 !macroend

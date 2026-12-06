@@ -15,5 +15,8 @@
   ReadRegStr $R9 HKCU "Software\Classes\.pptx" ""
   StrCmp $R9 "Quartet.Slides.Presentation" 0 +2
     DeleteRegValue HKCU "Software\Classes\.pptx" ""
+  ReadRegStr $R9 HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pptx\UserChoice" "ProgId"
+  StrCmp $R9 "Quartet.Slides.Presentation" 0 +2
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pptx\UserChoice"
   DeleteRegKey HKCU "Software\Classes\Quartet.Slides.Presentation"
 !macroend

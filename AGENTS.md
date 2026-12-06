@@ -285,8 +285,8 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   and an uninstaller, keeps `%APPDATA%\Quartet Office` on uninstall, and adds
   the app's own format to Windows' Open With list (`.docx`, `.xlsx`, `.pptx`)
   without taking over the user's default handler; on uninstall the include
-  removes those entries and clears the default only if the user had chosen
-  Quartet.
+  removes those entries and clears a matching legacy default or `UserChoice`
+  entry. Windows can protect `UserChoice`, so that cleanup is best-effort.
 - **Unsigned means SmartScreen.** Until a code-signing certificate exists,
   Windows shows "Windows protected your PC" for the setup and the portable exe;
   the user chooses More info → Run anyway. Never claim the warning is gone.

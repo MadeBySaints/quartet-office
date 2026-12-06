@@ -295,8 +295,9 @@ adds the app's native format to the Open With list: `.docx` for Docs, `.xlsx`
 for Sheets, `.pptx` for Slides; Office and Photos add none. It never writes the
 file type's default handler, so the user's current app stays the default until
 they choose Quartet; `build/assoc-*.nsh` removes the Open With entries on
-uninstall and clears the file type's default value only when it points at
-Quartet's own ProgID. A document opened this way arrives on the command line and is
+uninstall and clears a legacy default or `UserChoice` entry only when it points
+at Quartet's own ProgID. Windows can protect `UserChoice`, so that part is
+best-effort. A document opened this way arrives on the command line and is
 imported by the matching app (`quartet:open-associated`). Until a signing
 certificate is configured, SmartScreen shows "Windows protected your PC" for
 both the setup and the portable exe; that is expected, not a build failure.

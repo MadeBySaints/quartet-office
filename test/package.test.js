@@ -42,8 +42,23 @@ test("the installer registers Open With entries and removes them, never the defa
       key + " must remove its ProgID");
     assert.doesNotMatch(include, new RegExp('WriteReg\\w* HKCU "Software\\\\Classes\\\\.' + assoc.ext + '" ""'),
       key + " must not write the default handler");
-    assert.ok(include.includes('DeleteRegValue HKCU "Software\\Classes\\.' + assoc.ext + '" ""'),
-      key + " must clear its own default on uninstall");
+
+    /* Both default locations are read and compared before anything is removed,
+       so an unrelated handler is never deleted. */
+    [{
+      read: 'ReadRegStr $R9 HKCU "Software\\Classes\\.' + assoc.ext + '" ""',
+      del: 'DeleteRegValue HKCU "Software\\Classes\\.' + assoc.ext + '" ""'
+    }, {
+      read: 'ReadRegStr $R9 HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.' + assoc.ext + '\\UserChoice" "ProgId"',
+      del: 'DeleteRegKey HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.' + assoc.ext + '\\UserChoice"'
+    }].forEach(guard => {
+      const readAt = include.indexOf(guard.read);
+      const cmpAt = include.indexOf('StrCmp $R9 "' + assoc.progId + '" 0 +2', readAt);
+      const delAt = include.indexOf(guard.del, cmpAt);
+      assert.ok(readAt !== -1, key + " must read " + guard.read);
+      assert.ok(cmpAt > readAt, key + " must compare the value it read");
+      assert.ok(delAt > cmpAt, key + " must clear only its own default after the comparison");
+    });
   });
   const apps = fs.readFileSync(path.join(ROOT, "desktop", "package-apps.js"), "utf8");
   const installers = fs.readFileSync(path.join(ROOT, "desktop", "package-installers.js"), "utf8");
