@@ -295,6 +295,25 @@ function Invoke-UiElement {
   $pattern.Invoke()
 }
 
+function Write-UiDiagnostics {
+  param($Process)
+  Write-Host ("[debug] setup exited=" + $Process.HasExited + " code=" + $(if ($Process.HasExited) { $Process.ExitCode } else { "running" }))
+  $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
+    [System.Windows.Automation.TreeScope]::Children,
+    [System.Windows.Automation.Condition]::TrueCondition)
+  foreach ($window in $windows) {
+    if ($window.Current.ProcessId -ne $Process.Id) { continue }
+    Write-Host ("[debug] window '" + $window.Current.Name + "' class=" + $window.Current.ClassName)
+    $elements = $window.FindAll(
+      [System.Windows.Automation.TreeScope]::Descendants,
+      [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $elements) {
+      if ([string]::IsNullOrWhiteSpace($element.Current.Name)) { continue }
+      Write-Host ("[debug] " + $element.Current.ControlType.ProgrammaticName + " '" + $element.Current.Name + "'")
+    }
+  }
+}
+
 function Install-Interactive {
   Write-Host "[interactive] starting the setup"
   $process = Start-Process -FilePath $setup -ArgumentList ("/D=" + $installDir) -PassThru
@@ -314,15 +333,18 @@ function Install-Interactive {
     }
   }
   Assert-True ($null -ne $legacy) "The interactive setup never showed the legacy cleanup page."
+  Write-Host "[interactive] legacy page found"
 
   $checkbox = Find-UiElement $window "CheckBox" "*Remove the old Quartet*"
   Assert-True ($null -ne $checkbox) "The legacy cleanup checkbox is missing."
   $toggle = $checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
   Assert-True ($toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) "The legacy cleanup checkbox is not checked by default."
+  Write-Host "[interactive] cleanup checkbox is checked"
 
   # MUI labels the last page before InstFiles "Install", and our custom page
   # sits after the directory page, so accept either label here.
   $action = Wait-Button $window @("Install", "Next") 30
+  Write-Host ("[interactive] advancing with '" + $action.Current.Name + "'")
   Invoke-UiElement $action
   Start-Sleep -Milliseconds 700
 
@@ -331,7 +353,13 @@ function Install-Interactive {
   }
   if ($action.Current.Name -like "*Install*") {
     Invoke-UiElement $action
-    $finish = Wait-Button $window @("Finish") 300
+    Write-Host "[interactive] install started; waiting for Finish"
+    try {
+      $finish = Wait-Button $window @("Finish") 180
+    } catch {
+      Write-UiDiagnostics $process
+      throw
+    }
   } else {
     $finish = $action
   }
