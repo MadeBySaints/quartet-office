@@ -185,7 +185,10 @@ test("the clean-runner workflow verifies the installer and marks the card", () =
   assert.match(upgrade, /QuartetFixtureOffice3/, "a v3 decoy must prove the version guard");
   assert.match(upgrade, /Install-Interactive/);
   assert.match(upgrade, /Install-Silent/);
-  assert.match(upgrade, /ToggleState -eq \[System\.Windows\.Automation\.ToggleState\]::On/);
+  assert.match(upgrade, /Get-CheckState/);
+  assert.match(upgrade, /0x00F5/, "clicks must post BM_CLICK to the active button");
+  assert.match(upgrade, /0x00F0/, "the checkbox must be read with BM_GETCHECK");
+  assert.match(upgrade, /ClassName -like/, "a label containing Install must not be clicked");
   assert.match(upgrade, /\/KEEP_APP_DATA/);
   assert.match(upgrade, /Assert-Profile/);
   assert.match(upgrade, /Assert-Associations/);

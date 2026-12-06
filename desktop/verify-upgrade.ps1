@@ -225,6 +225,25 @@ function Assert-Uninstalled {
 
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class QuartetWin32 {
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hWnd);
+}
+'@
+
+function Test-Visible {
+  param($Element)
+  if ($Element.Current.IsOffscreen) { return $false }
+  $handle = $Element.Current.NativeWindowHandle
+  if ($handle -eq 0) { return $true }
+  return [QuartetWin32]::IsWindowVisible([IntPtr]$handle)
+}
 
 function Get-SetupWindow {
   param([int]$ProcessId)
@@ -247,21 +266,28 @@ function Wait-SetupWindow {
 }
 
 function Find-UiElement {
-  param($Window, [string]$ControlType, [string]$NameLike)
+  param($Window, [string]$ControlType, [string]$NameLike, [string]$ClassNameLike = "*")
   if ($null -eq $Window) { return $null }
-  $control = switch ($ControlType) {
-    "Button" { [System.Windows.Automation.ControlType]::Button }
-    "Text" { [System.Windows.Automation.ControlType]::Text }
-    "CheckBox" { [System.Windows.Automation.ControlType]::CheckBox }
-    default { throw ("Unsupported control type: " + $ControlType) }
+  if ($ControlType -eq "Any") {
+    $condition = [System.Windows.Automation.Condition]::TrueCondition
+  } else {
+    $control = switch ($ControlType) {
+      "Button" { [System.Windows.Automation.ControlType]::Button }
+      "Text" { [System.Windows.Automation.ControlType]::Text }
+      "CheckBox" { [System.Windows.Automation.ControlType]::CheckBox }
+      default { throw ("Unsupported control type: " + $ControlType) }
+    }
+    $condition = New-Object System.Windows.Automation.PropertyCondition(
+      [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+      $control)
   }
-  $condition = New-Object System.Windows.Automation.PropertyCondition(
-    [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-    $control)
   $elements = $Window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
   foreach ($element in $elements) {
-    # NSIS keeps hidden page controls in the tree; only the active page counts.
-    if ($element.Current.Name -like $NameLike -and -not $element.Current.IsOffscreen) { return $element }
+    # NSIS controls map to Pane or Button depending on the theme, and hidden
+    # pages stay in the tree, so match any type and require a visible handle.
+    if ($element.Current.Name -like $NameLike -and
+        $element.Current.ClassName -like $ClassNameLike -and
+        (Test-Visible $element)) { return $element }
   }
   return $null
 }
@@ -270,7 +296,7 @@ function Wait-Text {
   param($Window, [string]$NameLike, [int]$Seconds)
   $deadline = (Get-Date).AddSeconds($Seconds)
   while ((Get-Date) -lt $deadline) {
-    $element = Find-UiElement $Window "Text" $NameLike
+    $element = Find-UiElement $Window "Any" $NameLike
     if ($null -ne $element) { return $element }
     Start-Sleep -Milliseconds 250
   }
@@ -282,8 +308,10 @@ function Wait-Button {
   $deadline = (Get-Date).AddSeconds($Seconds)
   while ((Get-Date) -lt $deadline) {
     foreach ($label in $Names) {
-      $button = Find-UiElement $Window "Button" ("*" + $label + "*")
-      if ($null -ne $button) { return $button }
+      $button = Find-UiElement $Window "Any" ("*" + $label + "*") "Button"
+      if ($null -ne $button -and [QuartetWin32]::IsWindowEnabled([IntPtr]$button.Current.NativeWindowHandle)) {
+        return $button
+      }
     }
     Start-Sleep -Milliseconds 400
   }
@@ -292,8 +320,24 @@ function Wait-Button {
 
 function Invoke-UiElement {
   param($Element)
-  $pattern = $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-  $pattern.Invoke()
+  $handle = $Element.Current.NativeWindowHandle
+  if ($handle -ne 0) {
+    [QuartetWin32]::PostMessage([IntPtr]$handle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+  } else {
+    $pattern = $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+    $pattern.Invoke()
+  }
+}
+
+function Get-CheckState {
+  param($Element)
+  $handle = $Element.Current.NativeWindowHandle
+  if ($handle -ne 0) {
+    return ([QuartetWin32]::SendMessage([IntPtr]$handle, 0x00F0, [IntPtr]::Zero, [IntPtr]::Zero)).ToInt64()
+  }
+  $toggle = $Element.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+  if ($toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) { return 1 }
+  return 0
 }
 
 function Write-UiDiagnostics {
@@ -322,9 +366,9 @@ function Install-Interactive {
 
   $legacy = $null
   for ($step = 0; $step -lt 6; $step++) {
-    $legacy = Find-UiElement $window "Text" "*Quartet 2.4.1 installed*"
+    $legacy = Find-UiElement $window "Any" "*Quartet 2.4.1 installed*"
     if ($null -ne $legacy) { break }
-    $next = Find-UiElement $window "Button" "*Next*"
+    $next = Find-UiElement $window "Any" "*Next*" "Button"
     if ($null -ne $next) {
       Invoke-UiElement $next
       $legacy = Wait-Text $window "*Quartet 2.4.1 installed*" 5
@@ -336,10 +380,9 @@ function Install-Interactive {
   Assert-True ($null -ne $legacy) "The interactive setup never showed the legacy cleanup page."
   Write-Host "[interactive] legacy page found"
 
-  $checkbox = Find-UiElement $window "CheckBox" "*Remove the old Quartet*"
+  $checkbox = Find-UiElement $window "Any" "*Remove the old Quartet*" "Button"
   Assert-True ($null -ne $checkbox) "The legacy cleanup checkbox is missing."
-  $toggle = $checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-  Assert-True ($toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) "The legacy cleanup checkbox is not checked by default."
+  Assert-True ((Get-CheckState $checkbox) -eq 1) "The legacy cleanup checkbox is not checked by default."
   Write-Host "[interactive] cleanup checkbox is checked"
 
   # MUI labels the last page before InstFiles "Install", and our custom page
@@ -362,9 +405,9 @@ function Install-Interactive {
       if ($process.HasExited) { throw ("The setup exited before Finish with " + $process.ExitCode) }
       $current = Get-SetupWindow $process.Id
       if ($null -eq $current) { Start-Sleep -Milliseconds 500; continue }
-      $finish = Find-UiElement $current "Button" "*Finish*"
+      $finish = Find-UiElement $current "Any" "*Finish*" "Button"
       if ($null -ne $finish) { break }
-      $retry = Find-UiElement $current "Button" "*Install*"
+      $retry = Find-UiElement $current "Any" "*Install*" "Button"
       if ($null -ne $retry -and $clicks -lt 5) {
         Write-Host ("[interactive] Install still present, enabled=" + $retry.Current.IsEnabled + "; attempt " + ($clicks + 1))
         if ($retry.Current.IsEnabled) {
@@ -385,10 +428,9 @@ function Install-Interactive {
   } else {
     $finish = $action
   }
-  $run = Find-UiElement $window "CheckBox" "*Run*"
+  $run = Find-UiElement $window "Any" "*Run*" "Button"
   if ($null -ne $run) {
-    $runToggle = $run.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-    if ($runToggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) { $runToggle.Toggle() }
+    if ((Get-CheckState $run) -eq 1) { Invoke-UiElement $run }
   }
   Invoke-UiElement $finish
   if (-not $process.WaitForExit(120000)) { throw "The interactive setup did not exit." }
