@@ -31,6 +31,7 @@ $profileDir = Join-Path $env:APPDATA "Quartet Office"
 $sentinel = Join-Path $profileDir "ci-sentinel.txt"
 $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Quartet Office"
 $desktop = [Environment]::GetFolderPath("Desktop")
+$shell = New-Object -ComObject WScript.Shell
 
 function Assert-True {
   param([bool]$Condition, [string]$Message)
@@ -64,7 +65,7 @@ foreach ($key in $apps.Keys) {
   if ($app.Extension) {
     $progId = $app.ProgId
     $openWith = "HKCU:\Software\Classes\." + $app.Extension + "\OpenWithProgids"
-    Assert-True (-not (Test-Path ("HKCU:\Software\Classes\" + $progId))) ("Refusing to run: " + $progId + " already exists. Use a clean Windows profile.")
+    Assert-True (-not (Test-Path ("HKCU:\Software\Classes\" + $progId))) ("Refusing to run: the " + $progId + " ProgID already exists. Use a clean Windows profile.")
     Assert-True ($null -eq (Get-ItemProperty -Path $openWith -Name $progId -ErrorAction SilentlyContinue)) ("Refusing to run: the " + $progId + " Open With entry already exists. Use a clean Windows profile.")
   }
 }
@@ -95,6 +96,8 @@ foreach ($key in $apps.Keys) {
   Wait-Until { Test-Path $shortcut } 30 ($name + " Start Menu shortcut was not created")
   $desktopShortcut = Join-Path $desktop ($name + ".lnk")
   Wait-Until { Test-Path $desktopShortcut } 30 ($name + " desktop shortcut was not created")
+  $desktopTarget = $shell.CreateShortcut($desktopShortcut).TargetPath
+  Assert-True ($desktopTarget -ieq $exe) ($name + " desktop shortcut points at '" + $desktopTarget + "' instead of '" + $exe + "'")
 
   if ($app.Extension) {
     $ext = $app.Extension
@@ -120,7 +123,6 @@ foreach ($key in $apps.Keys) {
   $shortcut = Join-Path $startMenu ($name + ".lnk")
 
   $expected = Join-Path (Join-Path $installRoot $key) ($name + ".exe")
-  $shell = New-Object -ComObject WScript.Shell
   $target = $shell.CreateShortcut($shortcut).TargetPath
   Write-Host ("[launch] " + $name + " from " + $shortcut)
   Write-Host ("[launch] target " + $target)
@@ -171,7 +173,8 @@ foreach ($key in $apps.Keys) {
   Assert-True ($ownerPath -and ($ownerPath -ieq $target)) ($name + " opened a window owned by '" + $ownerPath + "' instead of '" + $target + "'")
 
   $title = $proc.MainWindowTitle
-  Assert-True ($title -like ("*" + $name + "*")) ($name + " opened a window titled '" + $title + "'")
+  Assert-True ($title -eq $name) ($name + " opened a window titled '" + $title + "'")
+  Assert-True ($proc.Responding) ($name + " window is not responding")
   Write-Host ("[launched] " + $name + " title='" + $title + "'")
 
   $null = $proc.CloseMainWindow()
@@ -218,6 +221,7 @@ foreach ($key in $apps.Keys) {
   foreach ($otherKey in $remaining) {
     $otherName = "Quartet " + $apps[$otherKey].Label
     Assert-True (Test-Path (Join-Path $startMenu ($otherName + ".lnk"))) ($name + " uninstall removed " + $otherName + "'s Start Menu shortcut")
+    Assert-True (Test-Path (Join-Path $desktop ($otherName + ".lnk"))) ($name + " uninstall removed " + $otherName + "'s desktop shortcut")
   }
 
   if ($app.Extension) {

@@ -146,7 +146,10 @@ installer target: it builds all five setups on `windows-latest`, runs
 `desktop/verify-installers.ps1`, and marks the BoardHydra installer card
 complete on a green `main` run. The verifier installs each setup silently,
 launches the real Start Menu shortcut, uninstalls, and checks a sentinel in
-`%APPDATA%\Quartet Office`; it refuses to run without `CI=true`.
+`%APPDATA%\Quartet Office`; it refuses to run without `CI=true`. The last job
+PATCHes the Platform card and reads `dueComplete` back, so the repository needs
+the `BOARDHYDRA_API_KEY` secret (a BoardHydra Bearer key); without it a green
+acceptance turns red at the last step.
 
 ## Verifying a change
 
@@ -301,8 +304,9 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   so it scans every `Get-Process` candidate for a non-zero `MainWindowHandle`;
   picking the first made Office look dead in one run while diagnostics showed
   its titled window open under another pid. Both
-  read `desktop/package-config.js`, so a file cannot exist in one target and be
-  missing from the other (the installer once omitted `presenter.html`). The
+  builders read `desktop/package-config.js`, so a file cannot exist in one
+  target and be missing from the other (the installer once omitted
+  `presenter.html`). The
   setup is per-user (no elevation), creates a "Quartet Office" Start Menu group
   and an uninstaller, keeps `%APPDATA%\Quartet Office` on uninstall, and adds
   the app's own format to Windows' Open With list (`.docx`, `.xlsx`, `.pptx`)

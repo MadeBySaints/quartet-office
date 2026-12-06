@@ -318,7 +318,9 @@ targets, and that uninstall removes both shortcuts and leaves the shared Start
 Menu group empty. Each app is a set of same-named Electron processes, so the
 verifier waits for **any** of them to own a titled window, then closes that
 window and waits for all of them to exit; watching only the first made Office
-fail in one run while its titled window was already open under another pid.
+fail in one run while its titled window was already open under another pid. The
+final mark step needs the `BOARDHYDRA_API_KEY` repository secret; without it a
+green run fails at that step.
 
 Both builders pass `publish: "never"`. CI has no `GH_TOKEN`, and electron-builder
 otherwise treats the CI environment as an implicit publish request and fails

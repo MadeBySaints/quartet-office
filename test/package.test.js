@@ -97,13 +97,21 @@ test("the clean-runner workflow verifies all five installers and marks the card"
   assert.match(verifier, /foreach \(\$candidate in \$candidates\)/);
   assert.doesNotMatch(verifier, /Get-Process -Name \$name[^\r\n]*Select-Object -First/);
   assert.match(verifier, /\$ownerPath -ieq \$target/);
+  assert.match(verifier, /\$title -eq \$name/);
   Object.keys(ASSOCIATIONS).forEach(key => {
     const assoc = ASSOCIATIONS[key][0];
-    assert.ok(verifier.includes('Extension = "' + assoc.ext + '"'), key + " extension must match package-config.js");
-    assert.ok(verifier.includes('ProgId = "' + assoc.progId + '"'), key + " ProgID must match package-config.js");
+    const row = new RegExp(key + "\\s*=\\s*@\\{ Label = \"" + APPS[key] + "\";\\s+Extension = \"" + assoc.ext +
+      "\";\\s+ProgId = \"" + assoc.progId.replace(/\./g, "\\.") + "\" \\}");
+    assert.match(verifier, row, key + " row must match package-config.js");
   });
+  assert.match(verifier, /desktop shortcut already exists/);
+  assert.match(verifier, /ProgID already exists/);
+  assert.match(verifier, /Open With entry already exists/);
+  assert.match(verifier, /desktop shortcut was not created/);
   assert.match(verifier, /desktop shortcut survived uninstall/);
-  assert.match(verifier, /Start Menu group/);
+  assert.match(verifier, /desktop shortcut points at/);
+  assert.match(verifier, /'s desktop shortcut/);
+  assert.match(verifier, /Uninstall left the Start Menu group/);
   assert.match(verifier, /\$sentinel = Join-Path \$profileDir/);
   assert.match(verifier, /Uninstall removed/);
 });
