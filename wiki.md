@@ -304,6 +304,12 @@ the matching tab, and the app imports it (`quartet:open-associated`). Until a
 signing certificate is configured, SmartScreen shows "Windows protected your PC"
 for both the setup and the portable exe; that is expected, not a build failure.
 
+**Upgrading from 2.4.1:** the installer deletes the five retired Start Menu and
+Desktop shortcuts, so one entry remains. The old per-app program folders are left
+for their own uninstallers (Settings → Apps). Uninstall those **before**
+installing v3 where possible: each old uninstaller still owns the shared ProgIDs
+and would remove v3's Open With entries.
+
 A clean Windows runner verifies the target end to end.
 `.github/workflows/installers.yml` builds the setup, then runs
 `desktop/verify-installers.ps1`: it is installed silently, launched from its real
@@ -733,7 +739,7 @@ node -e "console.log(require('@electron/asar').listPackage('dist/office/win-unpa
 | App opens with no files | Wrong profile. `SMOKE_BUILD` prints the profile path; it must be `…\Roaming\Quartet Office`. Confirm `userData` was not changed. |
 | A second launch opens no new window | By design: there is one window. It switches to the requested tab, or opens the associated file, in the running instance. |
 | `Cannot read properties of null (reading 'from')` while packing | electron-builder keeps configuration state in-process; each target script runs one build and exits, never two in one process. |
-| `--smoke` prints nothing | Three causes: you ran the portable `.exe` (it swallows stdout — use `win-unpacked\Quartet <App>.exe`); another Quartet build is already running (the single-instance lock is app-wide, so the new process exits silently even with a different `APPDATA`); or `NODE_OPTIONS` is set in the shell (packaged Electron rejects it — run with `env -u NODE_OPTIONS`). |
+| `--smoke` prints nothing | Three causes: you ran the portable `.exe` (it swallows stdout — use `win-unpacked\Quartet Office.exe`); another Quartet build is already running (the single-instance lock is app-wide, so the new process exits silently even with a different `APPDATA`); or `NODE_OPTIONS` is set in the shell (packaged Electron rejects it — run with `env -u NODE_OPTIONS`). |
 | Editor says "storage is full" | `localStorage` quota hit (~5–10 MB per origin). The saved indicator stays on "Not saved — storage full"; export or back up, delete a file, then click the indicator to retry. Large slide images (data URLs) are the usual culprit. |
 | Discord says "401 Unauthorized" | The token was rotated or copied wrong. Discord tokens are shown once; paste a fresh one in Connectors and press Test connection. A webhook URL from another channel must be replaced, not edited. |
 | Connectors lists no servers | The bot is not a member of any server. Invite your own Discord application with the `bot` scope, then Refresh. The bot needs View Channel and Send Messages in the target channel. |
@@ -786,10 +792,12 @@ node -e "console.log(require('@electron/asar').listPackage('dist/office/win-unpa
 
 - **Electron over a browser tab** — needed real windows, per-app taskbar entries
   and a shared on-disk profile, while staying offline.
-- **Portable builds over installers** — no admin rights, no registry, no
-  Add/Remove entry; the exe is the app. Installing is copying five files.
-- **Five builds, one profile** — users wanted separate apps (separate windows and
-  icons) without separate document stores.
+- **One app, one window** — Docs, Sheets, Slides, Photos and Connectors are tabs
+  in one window, not five executables. One install, one shortcut and one document
+  index; opening a file from Explorer switches to the matching tab.
+- **Portable and installer, both per-user** — the portable needs no admin rights,
+  no registry and no Add/Remove entry; the NSIS setup adds a Start Menu entry, an
+  uninstaller and Open With entries without elevation. Both ship the same app.
 - **Fabric.js for Photos, vendored** — Fabric is MIT-licensed, ships a standalone
   UMD build, and supplies the canvas object model, filters, text and brushes that
   would otherwise be months of work. It is the one third-party runtime library in

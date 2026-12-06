@@ -46,7 +46,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 2. **Do not move the profile.** `desktop/main.js` sets
    `userData = %APPDATA%\Quartet Office`. Users' documents live there. Changing
    it orphans their data.
-3. **One process owns the profile.** All builds share it, so the single-instance
+3. **One process owns the profile.** The one app owns it, so the single-instance
    lock plus `second-instance` forwarding in `desktop/main.js` must stay. Two
    Chromium instances on one profile corrupts storage.
 4. **The renderer gets no Node.** Only `window.desktop` from
@@ -313,7 +313,11 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   formats as Open With choices on the one exe (`build/assoc-office.nsh`)
   without taking over the user's default handler; on uninstall the include
   removes those entries and clears a matching legacy default or `UserChoice`
-  entry. Windows can protect `UserChoice`, so that cleanup is best-effort.
+  entry. Windows can protect `UserChoice`, so that cleanup is best-effort. An
+  upgrade from the five-app 2.4.1 install deletes the retired Start Menu and
+  desktop shortcuts, so one entry remains; the old program folders are left for
+  their own uninstallers. Uninstall those **before** v3 where possible: they
+  still own the shared ProgIDs and would clear v3's Open With entries.
 - **Unsigned means SmartScreen.** Until a code-signing certificate exists,
   Windows shows "Windows protected your PC" for the setup and the portable exe;
   the user chooses More info → Run anyway. Never claim the warning is gone.

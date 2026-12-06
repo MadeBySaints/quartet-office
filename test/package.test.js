@@ -59,6 +59,14 @@ test("the installer registers Open With entries on the one exe and removes them"
     "every format must open the one installed exe");
   assert.doesNotMatch(include, /WriteReg\w* HKCU "Software\\Classes\\.docx" ""/,
     "must not write the default handler");
+
+  /* Upgrading from the five-app 2.4.1 install must leave one visible app. */
+  ["Docs", "Sheets", "Slides", "Photos"].forEach(label => {
+    assert.ok(include.includes('Delete "$SMPROGRAMS\\Quartet Office\\Quartet ' + label + '.lnk"'),
+      "installer must remove the retired " + label + " Start Menu shortcut");
+    assert.ok(include.includes('Delete "$DESKTOP\\Quartet ' + label + '.lnk"'),
+      "installer must remove the retired " + label + " desktop shortcut");
+  });
 });
 
 test("the builders share one manifest and never publish from CI", () => {
@@ -83,10 +91,17 @@ test("the shell keeps every program behind one tabbed window", () => {
   assert.doesNotMatch(main, /requestSingleInstanceLock\(\{/);
 
   const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
-  assert.match(html, /role="tablist"/);
+  /* The tablist must contain only tabs: the rail also has search and footer
+     buttons, which belong outside it. */
+  assert.match(html, /<div class="rail-tabs" role="tablist"[^>]*>/);
+  assert.doesNotMatch(html, /<aside class="rail" role="tablist"/);
   assert.equal((html.match(/class="rail-btn[^"]*"[^>]*role="tab"/g) || []).length, 5,
     "the rail carries five program tabs");
   assert.match(html, /data-app="docs" role="tab" aria-selected="true"/);
+
+  const bridge = fs.readFileSync(path.join(ROOT, "js", "bridge.js"), "utf8");
+  assert.doesNotMatch(bridge, /detached\(/, "one window leaves no detached hand-off path");
+  assert.doesNotMatch(bridge, /desktop\.openApp/, "hand-off must stay in the current window");
 
   const preload = fs.readFileSync(path.join(ROOT, "desktop", "preload.js"), "utf8");
   assert.match(preload, /onOpenApp\(callback\)/);
@@ -99,6 +114,10 @@ test("the clean-runner workflow verifies the installer and marks the card", () =
   assert.match(workflow, /npm run installer/);
   assert.doesNotMatch(workflow, /Build all five/);
   assert.match(workflow, /\.\/desktop\/verify-installers\.ps1/);
+
+  const checks = fs.readFileSync(path.join(ROOT, ".github", "workflows", "checks.yml"), "utf8");
+  assert.match(checks, /Quartet Office\.exe" --smoke/, "CI must smoke the single-window shell");
+  assert.match(checks, /if \(\$LASTEXITCODE -ne 0\)/, "a failed smoke must fail the job");
   assert.match(workflow, /secrets\.BOARDHYDRA_API_KEY/);
   assert.match(workflow, /dueComplete = \$true/);
   assert.match(workflow, /if \(\$card\.dueComplete -ne \$true\)/);

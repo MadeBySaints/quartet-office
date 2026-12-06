@@ -5,12 +5,8 @@ window.App = (function(){
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const KEY = k => "quartet." + k;
 
-  /* One window holds every program behind the rail's tab strip. `?app=` only
-     chooses which tab opens first; switching tabs never opens another window. */
-  const initialApp = (function(){
-    try { return new URLSearchParams(location.search).get("app"); }
-    catch(e){ return null; }
-  })();
+  /* One window holds every program behind the rail's tab strip, so switching
+     tabs never opens another window. */
   const DESKTOP = !!(window.desktop && window.desktop.isDesktop);
   const APP_LABELS = { docs: "Docs", sheets: "Sheets", slides: "Slides", photos: "Photos", connect: "Connectors" };
 
@@ -1286,8 +1282,8 @@ window.App = (function(){
 
   /* ------------------------------------------------------------- routing */
 
-  /* Packaged apps are APPS; the hub also has the Connectors surface, which is
-     not a window of its own. */
+  /* The rail's program tabs, plus Connectors, which is a view rather than a
+     program of its own. */
   const APPS = ["docs", "sheets", "slides", "photos"];
   const SURFACES = APPS.concat(["connect"]);
   const apps = {};
@@ -1567,9 +1563,7 @@ window.App = (function(){
     document.title = "Quartet Office";
   }
 
-  const landing = initialApp && SURFACES.indexOf(initialApp) !== -1
-    ? initialApp
-    : store.get("lastApp", null);
+  const landing = store.get("lastApp", null);
   goTo(landing && SURFACES.indexOf(landing) !== -1 ? landing : "docs");
 
   /* The shell asks the one window to switch tabs (menu, shortcut, hand-off). */
@@ -1614,6 +1608,6 @@ window.App = (function(){
     version: "3.0.0",
     backstage: { open: openBackstage, close: closeBackstage },
     ribbonTab,
-    desktop: DESKTOP, initialApp
+    desktop: DESKTOP
   };
 })();

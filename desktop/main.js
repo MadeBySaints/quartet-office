@@ -16,8 +16,8 @@ const { serveAsset } = require("./asset-path");
 
 const ROOT = path.join(__dirname, "..");
 /* The rail's tabs, in order. They are also the menu's Ctrl+1..5 targets. */
-const APPS = { docs: "Docs", sheets: "Sheets", slides: "Slides", photos: "Photos", connect: "Connectors" };
-const SURFACES = Object.keys(APPS);
+const TABS = { docs: "Docs", sheets: "Sheets", slides: "Slides", photos: "Photos", connect: "Connectors" };
+const SURFACES = Object.keys(TABS);
 
 /* ---------------------------------------------------- packaged identity */
 
@@ -226,7 +226,7 @@ function openPresenter(){
 
 /* Switching programs is a tab change in the one window, never a new window. */
 function showApp(appName, fileId){
-  if(!APPS[appName]) return null;
+  if(!TABS[appName]) return null;
   const win = createWindow();
   const send = () => {
     if(win.isDestroyed()) return;
@@ -244,7 +244,7 @@ function buildMenu(){
   const appMenu = {
     label: "Quartet",
     submenu: SURFACES.map((name, i) => ({
-      label: APPS[name],
+      label: TABS[name],
       accelerator: "CmdOrCtrl+" + (i + 1),
       click(){ showApp(name); }
     })).concat([
@@ -1617,11 +1617,9 @@ if(!app.requestSingleInstanceLock()){
   app.quit();
 } else {
   if(smoke) console.log("SMOKE_START profile=" + app.getPath("userData"));
-  app.on("second-instance", (event, argv, workingDir, additionalData) => {
+  app.on("second-instance", (event, argv) => {
     const file = associatedFile(argv);
     if(file){ deliverAssociatedFile(showApp(file.app), file); return; }
-    const wanted = additionalData && APPS[additionalData.app] ? additionalData.app : null;
-    if(wanted){ showApp(wanted); return; }
     const win = createWindow();
     if(!smoke){ win.show(); win.focus(); }
   });
@@ -1644,7 +1642,7 @@ if(!app.requestSingleInstanceLock()){
     ipcMain.on("quartet:open-app", (event, payload) => {
       if(!fromApp(event)) return;
       const data = payload || {};
-      if(!APPS[data.app]) return;
+      if(!TABS[data.app]) return;
       showApp(data.app, data.fileId || null);
     });
 

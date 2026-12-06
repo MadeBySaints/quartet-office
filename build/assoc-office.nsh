@@ -24,6 +24,19 @@
 !macroend
 
 !macro customInstall
+  ; v2.4.1 shipped five per-app installs. Remove their visible shortcuts so an
+  ; upgrade shows one app; the old program folders stay until their own
+  ; uninstallers remove them (Settings > Apps). Uninstall those first: they
+  ; still own the shared ProgIDs and would clear v3's Open With entries.
+  Delete "$SMPROGRAMS\Quartet Office\Quartet Docs.lnk"
+  Delete "$SMPROGRAMS\Quartet Office\Quartet Sheets.lnk"
+  Delete "$SMPROGRAMS\Quartet Office\Quartet Slides.lnk"
+  Delete "$SMPROGRAMS\Quartet Office\Quartet Photos.lnk"
+  Delete "$DESKTOP\Quartet Docs.lnk"
+  Delete "$DESKTOP\Quartet Sheets.lnk"
+  Delete "$DESKTOP\Quartet Slides.lnk"
+  Delete "$DESKTOP\Quartet Photos.lnk"
+
   !insertmacro QuartetFormat ".docx" "Quartet.Docs.Document" "Quartet document"
   !insertmacro QuartetFormat ".xlsx" "Quartet.Sheets.Workbook" "Quartet workbook"
   !insertmacro QuartetFormat ".pptx" "Quartet.Slides.Presentation" "Quartet presentation"

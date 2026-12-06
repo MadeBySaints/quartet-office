@@ -4,7 +4,7 @@
    Connectors view behind one tab strip, so the portable and installer targets
    have nothing left to keep in step per program. */
 
-const APP = { key: "office", label: "Office", name: "Quartet Office" };
+const APP = { key: "office", name: "Quartet Office" };
 
 const FILES = [
   "index.html",
@@ -25,9 +25,9 @@ const FILES = [
    Windows can name it separately, and every command points at the same exe,
    which opens the matching tab. */
 const ASSOCIATIONS = [
-  { ext: "docx", progId: "Quartet.Docs.Document", label: "Quartet document" },
-  { ext: "xlsx", progId: "Quartet.Sheets.Workbook", label: "Quartet workbook" },
-  { ext: "pptx", progId: "Quartet.Slides.Presentation", label: "Quartet presentation" }
+  { ext: "docx", progId: "Quartet.Docs.Document" },
+  { ext: "xlsx", progId: "Quartet.Sheets.Workbook" },
+  { ext: "pptx", progId: "Quartet.Slides.Presentation" }
 ];
 
 module.exports = { APP, FILES, ASSOCIATIONS };
