@@ -1,0 +1,41 @@
+name: checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Syntax check every first-party script
+        shell: bash
+        run: |
+          set -euo pipefail
+          git ls-files '*.js' | grep -v '^vendor/' | while IFS= read -r file; do
+            node --check "$file"
+          done
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build the Docs portable
+        run: npm run package -- docs
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Upload the Docs portable
+        uses: actions/upload-artifact@v4
+        with:
+          name: quartet-docs-portable
+          path: dist/docs/Quartet Docs.exe
+          if-no-files-found: error
