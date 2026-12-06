@@ -101,20 +101,42 @@ foreach ($key in $apps.Keys) {
   $name = "Quartet " + $app.Label
   $shortcut = Join-Path $startMenu ($name + ".lnk")
 
+  $expected = Join-Path (Join-Path $installRoot $key) ($name + ".exe")
+  $shell = New-Object -ComObject WScript.Shell
+  $target = $shell.CreateShortcut($shortcut).TargetPath
   Write-Host ("[launch] " + $name + " from " + $shortcut)
+  Write-Host ("[launch] target " + $target)
+  Assert-True (-not [string]::IsNullOrWhiteSpace($target)) ($name + " shortcut has no target")
+  Assert-True (Test-Path $target) ($name + " shortcut target does not exist: " + $target)
+  Assert-True ($target -ieq $expected) ($name + " shortcut points at '" + $target + "' instead of '" + $expected + "'")
+
   Start-Process -FilePath $shortcut | Out-Null
 
   $proc = $null
-  $deadline = (Get-Date).AddSeconds(90)
+  $sawProcess = $false
+  $deadline = (Get-Date).AddSeconds(120)
   while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 500
     $candidate = Get-Process -Name $name -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($null -eq $candidate) { continue }
+    if (-not $sawProcess) {
+      Write-Host ("[wait] " + $name + " process is running; waiting for its window")
+      $sawProcess = $true
+    }
     $candidate.Refresh()
     if ($candidate.MainWindowHandle -ne 0 -and -not [string]::IsNullOrWhiteSpace($candidate.MainWindowTitle)) {
       $proc = $candidate
       break
     }
+  }
+  if ($null -eq $proc) {
+    Write-Host ("[debug] no window for " + $name + "; Quartet processes:")
+    Get-Process -Name "Quartet*" -ErrorAction SilentlyContinue | ForEach-Object {
+      $_.Refresh()
+      Write-Host ("[debug] " + $_.ProcessName + " pid=" + $_.Id + " handle=" + $_.MainWindowHandle + " title='" + $_.MainWindowTitle + "' responding=" + $_.Responding)
+    }
+    Write-Host ("[debug] shortcut target: " + $target)
+    Get-ChildItem $profileDir -Force -ErrorAction SilentlyContinue | Select-Object Name,Length,LastWriteTime | Format-Table -AutoSize | Out-String | Write-Host
   }
   Assert-True ($null -ne $proc) ($name + " did not open a window from its Start Menu shortcut")
 
@@ -131,6 +153,9 @@ foreach ($key in $apps.Keys) {
   Wait-Until {
     $null -eq (Get-Process -Name $name -ErrorAction SilentlyContinue)
   } 20 ($name + " did not exit after its window closed")
+
+  # Let the single-instance mutex release before the next shortcut starts.
+  Start-Sleep -Seconds 3
 }
 
 # 3. Uninstall each app and verify the reverse of the install, then the profile.
