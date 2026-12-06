@@ -675,6 +675,9 @@ the shell.) Pass = exit 0 with `SMOKE` (`app:"loaded"`, `desktop:true`,
 seven files), `SMOKE_CONNECTORS` with `desktopApi:true`, `noCred:true`,
 `view:true`, `saved:true`, `redacted:true`, `hasSecret:true`, `encrypted:true`,
 `cleared:true` (and a `SMOKE_CONNECTORS_MIGRATION` legacy-migration check),
+plus `SMOKE_CONNECTORS_RESTART` from the packaged two-launch check with
+`phase:"migrate"` then `phase:"relaunch"`, `decrypted:true`, `encrypted:true`
+and `noToken:true`,
 `SMOKE_V23` with `pptxImported:1`, `pptxImportedTitle:"Smoke deck"`,
 `pptxImportedImages:1`, `xlsxStyles:true`, `xlsxStyledCell:true`,
 `xlsxDateCell:true`, `SMOKE_SHEETS` with `importReport.freeze:true`,
@@ -732,6 +735,12 @@ raw processes (a portable run has the stub + the app):
 Get-Process -Name 'Quartet*'                      # several = normal
 # enumerate visible windows, group by GetWindowThreadProcessId → expect one owner
 ```
+
+**Connector restart check** — the packaged `--smoke` run seeds a nested scratch
+`connectors.json` with plaintext and launches the real exe twice against that
+profile. The first launch must migrate to the encrypted envelope, the second
+must decrypt it, and the raw file must never contain the fake token. The child
+quits gracefully so Chromium persists its `safeStorage` key.
 
 **Installer build** — the setup exists and the generated script has the
 association; CI also performs the clean-VM install, Start Menu launch and

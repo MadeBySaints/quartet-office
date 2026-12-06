@@ -12,6 +12,7 @@ const fs = require("node:fs");
 const zlib = require("node:zlib");
 const net = require("node:net");
 const tls = require("node:tls");
+const { spawn } = require("node:child_process");
 const { serveAsset } = require("./asset-path");
 
 const ROOT = path.join(__dirname, "..");
@@ -32,6 +33,7 @@ const PROFILE = process.env.QUARTET_USER_DATA
 app.setPath("userData", PROFILE);
 
 const smoke = process.argv.indexOf("--smoke") !== -1;
+const restartSmoke = process.argv.indexOf("--smoke-connectors-restart") !== -1;
 const windows = new Map();
 
 /* ------------------------------------------------------------------ trust */
@@ -131,6 +133,118 @@ function writeConnectors(data){
   } finally {
     try { fs.unlinkSync(temp); } catch(e){}
   }
+}
+
+/* A packaged restart check: QUARTET_USER_DATA points at a scratch profile whose
+   connectors.json was seeded with plaintext before this process started. The
+   first run must migrate it; the second must decrypt the file the first run
+   left. Only the fake test token is asserted, and it is never printed. */
+function runConnectorRestartSmoke(){
+  const out = { phase: "unknown", decrypted: false, encrypted: false, noToken: false };
+  if(!process.env.QUARTET_USER_DATA){
+    out.error = "QUARTET_USER_DATA is required for the connector restart check.";
+    console.log("SMOKE_CONNECTORS_RESTART " + JSON.stringify(out));
+    app.exit(1);
+    return;
+  }
+  try {
+    let before = "";
+    try { before = fs.readFileSync(CONNECTOR_FILE, "utf8"); } catch(e){}
+    let wasEncrypted = false;
+    try { wasEncrypted = JSON.parse(before).app === CONNECTOR_STORE; } catch(e){}
+    const data = readConnectors();
+    const raw = fs.readFileSync(CONNECTOR_FILE, "utf8");
+    const expected = String(process.env.QUARTET_SMOKE_CONNECTOR_TOKEN || "");
+    out.phase = wasEncrypted ? "relaunch" : "migrate";
+    out.decrypted = !!(data.discord && data.discord.token === expected);
+    out.encrypted = raw.indexOf(CONNECTOR_STORE) !== -1;
+    out.noToken = !!expected && raw.indexOf(expected) === -1;
+  } catch(e){
+    out.error = String((e && e.message) || e).slice(0, 160);
+  }
+  console.log("SMOKE_CONNECTORS_RESTART " + JSON.stringify(out));
+  const ok = (out.phase === "migrate" || out.phase === "relaunch") &&
+    out.decrypted && out.encrypted && out.noToken;
+  /* A graceful quit lets Chromium persist the safeStorage key in Local State;
+     app.exit() skips that write and would make the next launch unable to
+     decrypt the file it just wrote. */
+  if(ok) app.quit();
+  else app.exit(1);
+}
+
+function runConnectorChild(profile, token){
+  return new Promise(resolve => {
+    const args = app.isPackaged ? ["--smoke-connectors-restart"] : [ROOT, "--smoke-connectors-restart"];
+    const env = Object.assign({}, process.env, {
+      QUARTET_USER_DATA: profile,
+      QUARTET_SMOKE_CONNECTOR_TOKEN: token
+    });
+    delete env.NODE_OPTIONS;
+    const child = spawn(process.execPath, args, { env, windowsHide: true });
+    let out = "", err = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", chunk => { out += chunk; });
+    child.stderr.on("data", chunk => { err += chunk; });
+    child.on("error", error => resolve({ error: String((error && error.message) || error), out, err }));
+    child.on("close", code => resolve({ code, out, err }));
+  });
+}
+
+function connectorRestartResult(output){
+  const marker = String(output || "").split(/\r?\n/)
+    .filter(line => line.indexOf("SMOKE_CONNECTORS_RESTART ") === 0).pop();
+  if(!marker) throw new Error("the restart child printed no result");
+  return JSON.parse(marker.slice("SMOKE_CONNECTORS_RESTART ".length));
+}
+
+/* Seed a plaintext file before launch, then run the packaged exe twice against
+   that same nested profile. The first child must migrate; the second must
+   decrypt. Both raw-file checks stay in this parent process. */
+async function runConnectorRestartCheck(){
+  const dir = path.join(PROFILE, "restart-smoke");
+  const file = path.join(dir, "connectors.json");
+  const token = "restart-smoke-token-7f4c1a9b2e";
+  const result = { migrated: false, relaunched: false, encrypted: false, noToken: false };
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ discord: { mode: "bot", token, label: "restart smoke" } }),
+      { encoding: "utf8", mode: 0o600 });
+
+    const first = await runConnectorChild(dir, token);
+    if(first.code !== 0) throw new Error("first launch failed: " + String(first.err || first.error || "").slice(0, 160));
+    const migrated = connectorRestartResult(first.out);
+    console.log("SMOKE_CONNECTORS_RESTART " + JSON.stringify(migrated));
+    if(migrated.phase !== "migrate" || !migrated.decrypted || !migrated.encrypted || !migrated.noToken){
+      throw new Error("the first launch did not migrate cleanly");
+    }
+    const afterFirst = fs.readFileSync(file, "utf8");
+    if(afterFirst.indexOf(CONNECTOR_STORE) === -1 || afterFirst.indexOf(token) !== -1){
+      throw new Error("the migrated raw file still exposes the token");
+    }
+    result.migrated = true;
+    result.encrypted = true;
+    result.noToken = true;
+
+    const second = await runConnectorChild(dir, token);
+    if(second.code !== 0) throw new Error("relaunch failed: " + String(second.err || second.error || "").slice(0, 160));
+    const relaunched = connectorRestartResult(second.out);
+    console.log("SMOKE_CONNECTORS_RESTART " + JSON.stringify(relaunched));
+    if(relaunched.phase !== "relaunch" || !relaunched.decrypted || !relaunched.encrypted || !relaunched.noToken){
+      throw new Error("the relaunch did not decrypt cleanly");
+    }
+    const afterSecond = fs.readFileSync(file, "utf8");
+    if(afterSecond.indexOf(CONNECTOR_STORE) === -1 || afterSecond.indexOf(token) !== -1){
+      throw new Error("the relaunched raw file still exposes the token");
+    }
+    result.relaunched = true;
+  } catch(e){
+    result.error = String((e && e.message) || e).slice(0, 200);
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch(e){}
+  }
+  return result;
 }
 
 /* Per-file version history: a small JSON snapshot beside the profile, capped so
@@ -897,6 +1011,10 @@ async function runSmoke(win){
     } catch(e){ connectors.cleared = false; }
   }
   console.log("SMOKE_CONNECTORS " + JSON.stringify(connectors));
+
+  /* A packaged two-launch check: the child uses its own scratch profile, so
+     the plaintext seed and both encrypted reads happen outside this process. */
+  const connectorRestart = await runConnectorRestartCheck();
 
   /* The SMTP connector: validation, a redacted read-back, a clean forget and a
      real send against a loopback SMTP server that speaks just enough protocol to
@@ -1699,7 +1817,10 @@ async function runSmoke(win){
     photos.stage > 200 && photos.inspector > 200 &&
     !!retention && retention.needsPrune === true &&
     retention.countAfterEleven === 11 && retention.pinned === true &&
-    retention.pinnedSafe === true && retention.pinnedStillThere === true;
+    retention.pinnedSafe === true && retention.pinnedStillThere === true &&
+    !!connectorRestart && connectorRestart.migrated === true &&
+    connectorRestart.relaunched === true && connectorRestart.encrypted === true &&
+    connectorRestart.noToken === true;
   try { fs.unlinkSync(CONNECTOR_FILE); } catch(e){}
   app.exit(ok ? 0 : 1);
 }
@@ -1721,6 +1842,7 @@ if(!app.requestSingleInstanceLock()){
   });
 
   app.whenReady().then(() => {
+    if(restartSmoke){ runConnectorRestartSmoke(); return; }
     serve();
     buildMenu();
 

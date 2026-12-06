@@ -139,7 +139,17 @@ test("connector credentials are encrypted at rest and legacy files migrate", () 
   assert.match(main, /CONNECTOR_STORE/);
   assert.match(main, /fs\.renameSync\(temp, CONNECTOR_FILE\)/, "the encrypted replacement must be atomic");
   assert.match(main, /SMOKE_CONNECTORS_MIGRATION/, "the smoke must exercise a legacy plaintext file");
+  assert.match(main, /SMOKE_CONNECTORS_RESTART/, "the packaged restart mode must report its result");
   assert.match(main, /connectors\.encrypted/, "the smoke must assert the raw file is encrypted");
+});
+
+test("the packaged smoke relaunches the connector store", () => {
+  const main = fs.readFileSync(path.join(ROOT, "desktop", "main.js"), "utf8");
+  assert.match(main, /spawn\(process\.execPath/, "the smoke must start the packaged exe again");
+  assert.match(main, /--smoke-connectors-restart/);
+  assert.match(main, /restart-smoke/);
+  assert.match(main, /QUARTET_USER_DATA: profile/);
+  assert.match(main, /app\.quit\(\)/, "the child must flush the safeStorage key on exit");
 });
 
 test("the clean-runner workflow verifies the installer and marks the card", () => {

@@ -132,7 +132,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 97 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, single-app packaging and installer CI
+npm test                  # node:test — 98 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, single-app packaging and installer CI
 npm start                 # the app: one window with program tabs
 npm run package           # build the portable exe (~2 min)
 npm run installer         # build the per-user NSIS installer (~3 min)
@@ -146,7 +146,12 @@ installer target: it builds the setup on `windows-latest`, runs
 through both the interactive cleanup page and `/S`; each path must leave one
 Start Menu shortcut and one desktop shortcut pointing at the installed exe), then
 `desktop/verify-installers.ps1`, and marks the BoardHydra installer card
-complete on a green `main` run. The verifier installs it silently, launches the
+complete on a green `main` run.
+
+`.github/workflows/checks.yml` builds the portable and runs `--smoke`; the smoke
+also seeds a nested scratch `connectors.json` with plaintext, launches the
+packaged exe to migrate it, checks the raw file, and relaunches the same exe to
+decrypt that file. The verifier installs it silently, launches the
 real Start Menu shortcut, checks the three Open With entries, uninstalls, and
 checks a sentinel in `%APPDATA%\Quartet Office`; it refuses to run without
 `CI=true`. The last job
@@ -227,6 +232,8 @@ as `__smoke.docx` in the scratch profile for LibreOffice/python-docx),
 contains neither the token nor a plaintext object, the connector view mounts, a
 credential is written and read back without the secret, clear works, and a send
 with no credential fails instead of pretending to work),
+`SMOKE_CONNECTORS_RESTART` from the packaged two-launch check, with `phase`
+`migrate` then `relaunch`, `decrypted`, `encrypted` and `noToken` all true,
 `SMOKE_MAIL {"desktopApi":true,"noCred":true,"rejected":true,"saved":true,"redacted":true,"host":"127.0.0.1","readBack":true,"sent":true,"cleared":true,"gone":true,"delivered":true,"deliveredMessage":true}`
 (an invalid account is refused, a saved one reads back without its password, a
 message is actually sent through a loopback SMTP server that records it —
