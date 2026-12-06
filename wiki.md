@@ -311,7 +311,10 @@ sentinel in `%APPDATA%\Quartet Office` must survive every uninstall. The same pa
 the Open With entry and ProgID for Docs, Sheets and Slides. On a green `main`
 run the workflow marks the BoardHydra installer card complete. The verifier
 refuses to run without `CI=true`, so it cannot rewrite a developer's real
-shortcuts or profile.
+shortcuts or profile. Each app is a set of same-named Electron processes, so
+the verifier waits for **any** of them to own a titled window, then closes that
+window and waits for all of them to exit; watching only the first process made
+Sheets fail while its window was already open.
 
 Both builders pass `publish: "never"`. CI has no `GH_TOKEN`, and electron-builder
 otherwise treats the CI environment as an implicit publish request and fails
@@ -880,5 +883,5 @@ _Lore maintains this section. Anything outside the lore markers is left alone._
 
 _1 chat(s) ran in Freebuff Cloud and have no local transcript, so they cannot be captured here. Use a local/BYOK model for chats Lore should keep._
 
-_0 sessions · 0 notes · full digests in `.lore/journal.md`_
+_0 sessions · 0 notes · digests searchable; `.lore/journal.md` is a rendered view_
 <!-- lore:end -->

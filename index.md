@@ -89,7 +89,7 @@ and precede any import/export.
 | `desktop/package-apps.js` | Builds five portable exes into `dist/<key>/`. Per-app child process; `win.icon`; `extraResources` (identity JSON + icons); the shared `files` list for the asar |
 | `desktop/package-installers.js` | Builds per-user NSIS setups into `dist/installers/<key>/`: assisted install, "Quartet Office" Start Menu group, uninstaller, Open With-only associations (`build/assoc-*.nsh`). `npm run installer`; portables stay `npm run package` |
 | `desktop/make-shortcuts.ps1` | Copies exes + `.ico` files to `%LOCALAPPDATA%\Programs\Quartet Office`, writes five Desktop shortcuts pointing at the installed copies, removes retired ZapChat/Teams entries |
-| `desktop/verify-installers.ps1` | CI-only clean-runner acceptance: silently installs all five setups, launches each real Start Menu shortcut, uninstalls, checks the Open With entries and a `%APPDATA%\Quartet Office` sentinel; refuses to run without `CI=true` |
+| `desktop/verify-installers.ps1` | CI-only clean-runner acceptance: silently installs all five setups, launches each real Start Menu shortcut (scanning every same-named Electron process for the window owner), uninstalls, checks the Open With entries and a `%APPDATA%\Quartet Office` sentinel; refuses to run without `CI=true` |
 
 ## build/ and assets/
 

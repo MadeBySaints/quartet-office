@@ -112,22 +112,28 @@ foreach ($key in $apps.Keys) {
 
   Start-Process -FilePath $shortcut | Out-Null
 
+  # An Electron app is several processes with the same name (main, GPU,
+  # renderers, utility). Any of them may be first in Get-Process, and only the
+  # main one owns the window, so every candidate is checked, not just the first.
   $proc = $null
   $sawProcess = $false
   $deadline = (Get-Date).AddSeconds(120)
   while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 500
-    $candidate = Get-Process -Name $name -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -eq $candidate) { continue }
+    $candidates = @(Get-Process -Name $name -ErrorAction SilentlyContinue)
+    if ($candidates.Count -eq 0) { continue }
     if (-not $sawProcess) {
       Write-Host ("[wait] " + $name + " process is running; waiting for its window")
       $sawProcess = $true
     }
-    $candidate.Refresh()
-    if ($candidate.MainWindowHandle -ne 0 -and -not [string]::IsNullOrWhiteSpace($candidate.MainWindowTitle)) {
-      $proc = $candidate
-      break
+    foreach ($candidate in $candidates) {
+      $candidate.Refresh()
+      if ($candidate.MainWindowHandle -ne 0 -and -not [string]::IsNullOrWhiteSpace($candidate.MainWindowTitle)) {
+        $proc = $candidate
+        break
+      }
     }
+    if ($null -ne $proc) { break }
   }
   if ($null -eq $proc) {
     Write-Host ("[debug] no window for " + $name + "; Quartet processes:")
@@ -152,7 +158,7 @@ foreach ($key in $apps.Keys) {
   if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
   Wait-Until {
     $null -eq (Get-Process -Name $name -ErrorAction SilentlyContinue)
-  } 20 ($name + " did not exit after its window closed")
+  } 30 ($name + " did not exit after its window closed")
 
   # Let the single-instance mutex release before the next shortcut starts.
   Start-Sleep -Seconds 3

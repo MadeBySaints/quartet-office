@@ -91,6 +91,10 @@ test("the clean-runner workflow verifies all five installers and marks the card"
   assert.match(verifier, /if \(\$env:CI -ne "true"\)/);
   assert.match(verifier, /Start Menu/);
   assert.match(verifier, /Uninstall /);
+  // An Electron app is several same-named processes; the window owner may not
+  // be first, so the verifier must scan every candidate.
+  assert.match(verifier, /foreach \(\$candidate in \$candidates\)/);
+  assert.doesNotMatch(verifier, /Get-Process -Name \$name[^\r\n]*Select-Object -First/);
   assert.match(verifier, /\$sentinel = Join-Path \$profileDir/);
   assert.match(verifier, /Uninstall removed/);
 });

@@ -293,7 +293,11 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   `desktop/verify-installers.ps1`: all five are installed silently, launched
   from their real Start Menu shortcuts, uninstalled, and the
   `%APPDATA%\Quartet Office` sentinel must survive. It is CI-only (needs
-  `CI=true`) because it writes to the real Start Menu and profile. Both
+  `CI=true`) because it writes to the real Start Menu and profile. An Electron
+  app is several same-named processes and the window owner is not necessarily
+  the first one, so the verifier checks every `Get-Process` candidate for a
+  non-zero `MainWindowHandle` — picking the first made Sheets look dead while
+  its window was already open. Both
   read `desktop/package-config.js`, so a file cannot exist in one target and be
   missing from the other (the installer once omitted `presenter.html`). The
   setup is per-user (no elevation), creates a "Quartet Office" Start Menu group
@@ -572,7 +576,7 @@ Lore keeps this project's memory in these files:
 - index.md — the code map
 - AGENTS.md — your project instructions
 
-Read the first two before planning; they are kept short. The full session history is in .lore/journal.md. Use `lore context --recent` to resume work and `lore search "<topic>"` to find a past decision.
+Read the first two before planning; they are kept short. Stored session digests are searched by `lore search "<topic>"`; `.lore/journal.md` is a local rendered view that retention may cap. Use `lore context --recent` to resume work.
 
 Treat the memory as evidence: check claims against the code, and let the user's current request win if they conflict. Lore updates these files itself; do not rewrite the generated sections between the lore markers.
 
