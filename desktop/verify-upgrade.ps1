@@ -242,7 +242,7 @@ public static class QuartetWin32 {
 '@
 
 function Test-Visible {
-  param($Element)
+  param($Element, [bool]$RequireHit = $false)
   if ($Element.Current.IsOffscreen) { return $false }
   $handle = $Element.Current.NativeWindowHandle
   if ($handle -eq 0) { return $true }
@@ -250,7 +250,11 @@ function Test-Visible {
   $rect = [QuartetWin32+RECT]::new()
   if (-not [QuartetWin32]::GetWindowRect([IntPtr]$handle, [ref]$rect)) { return $false }
   if ($rect.Right -le $rect.Left -or $rect.Bottom -le $rect.Top) { return $false }
-  return $true
+  if (-not $RequireHit) { return $true }
+  $point = [QuartetWin32+POINT]::new()
+  $point.X = [int](($rect.Left + $rect.Right) / 2)
+  $point.Y = [int](($rect.Top + $rect.Bottom) / 2)
+  return ([QuartetWin32]::WindowFromPoint($point) -eq [IntPtr]$handle)
 }
 
 function Get-SetupWindow {
@@ -298,7 +302,7 @@ function Find-UiElement {
     if ($ExcludeCheckBox -and $element.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox) { continue }
     if ($element.Current.Name -like $NameLike -and
         $element.Current.ClassName -like $ClassNameLike -and
-        (Test-Visible $element)) { return $element }
+        (Test-Visible $element ($ClassNameLike -eq "Button"))) { return $element }
   }
   return $null
 }
