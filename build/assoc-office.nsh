@@ -184,6 +184,12 @@ Function QuartetLegacyPageCreate
   ${NSD_CreateCheckbox} 0 42u 100% 12u "Remove the old Quartet program installs (your documents stay)"
   Pop $QuartetLegacyCheck
   ${NSD_Check} $QuartetLegacyCheck
+  /* Give this page its own header; without it MUI keeps showing the directory
+     page's title, and a test cannot tell which page is active. */
+  GetDlgItem $0 $HWNDPARENT 1037
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:Remove the old Quartet apps"
+  GetDlgItem $0 $HWNDPARENT 1038
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:One Quartet Office will remain."
   nsDialogs::Show
 FunctionEnd
 

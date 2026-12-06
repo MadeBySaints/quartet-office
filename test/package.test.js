@@ -66,6 +66,7 @@ test("the installer registers Open With entries on the one exe and removes them"
   assert.match(include, /Function QuartetLegacyExec/);
   assert.match(include, /\/KEEP_APP_DATA/);
   assert.match(include, /_\?=\$R2/, "the legacy uninstaller must run in place so the setup waits");
+  assert.match(include, /Remove the old Quartet apps/, "the cleanup page needs its own header");
   assert.match(include, /!macro customInit/);
   assert.match(include, /\$\{Silent\}/, "a silent upgrade must still clean up");
   const officeAt = include.indexOf('StrCmp $R3 "Quartet Office"');
@@ -186,6 +187,9 @@ test("the clean-runner workflow verifies the installer and marks the card", () =
   assert.match(upgrade, /Install-Interactive/);
   assert.match(upgrade, /Install-Silent/);
   assert.match(upgrade, /Get-CheckState/);
+  assert.match(upgrade, /Get-HeaderText/);
+  assert.match(upgrade, /Send-Idok/);
+  assert.match(upgrade, /Resolve-AppDir/, "the interactive /D path gets an app folder appended");
   assert.match(upgrade, /0x00F5/, "clicks must post BM_CLICK to the active button");
   assert.match(upgrade, /0x00F0/, "the checkbox must be read with BM_GETCHECK");
   assert.match(upgrade, /ClassName -like/, "a label containing Install must not be clicked");

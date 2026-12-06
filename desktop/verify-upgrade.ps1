@@ -33,6 +33,7 @@ $fixtureProfile = Join-Path $fixtureRoot "profile"
 $sentinel = Join-Path $fixtureProfile "sentinel.txt"
 $installRoot = Join-Path $base "quartet-upgrade-install"
 $installDir = Join-Path $installRoot "office"
+$appDir = $installDir
 $profileDir = Join-Path $env:APPDATA "Quartet Office"
 $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Quartet Office"
 $startShortcut = Join-Path $startMenu ($name + ".lnk")
@@ -74,6 +75,16 @@ function Remove-PathIfPresent {
 function Stop-Quartet {
   $left = @(Get-Process -Name "Quartet*" -ErrorAction SilentlyContinue)
   foreach ($process in $left) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+}
+
+function Resolve-AppDir {
+  # The interactive directory page appends the app name when /D lacks it;
+  # the silent path uses /D exactly. Accept either layout.
+  $direct = Join-Path $installDir $exeName
+  if (Test-Path $direct) { $script:appDir = $installDir; return }
+  $nested = Join-Path $installDir $name
+  if (Test-Path (Join-Path $nested $exeName)) { $script:appDir = $nested; return }
+  throw ("Quartet Office was not installed under " + $installDir)
 }
 
 # --------------------------------------------------------------- clean state
@@ -209,7 +220,7 @@ function Assert-Profile {
 }
 
 function Assert-Uninstalled {
-  Wait-Until { -not (Test-Path (Join-Path $installDir $exeName)) } 60 ($name + " executable survived uninstall")
+  Wait-Until { -not (Test-Path (Join-Path $appDir $exeName)) } 60 ($name + " executable survived uninstall")
   Wait-Until { -not (Test-Path $startShortcut) } 30 ($name + " Start Menu shortcut survived uninstall")
   Wait-Until { -not (Test-Path $desktopShortcut) } 30 ($name + " desktop shortcut survived uninstall")
   foreach ($format in $formats) {
@@ -238,6 +249,8 @@ public static class QuartetWin32 {
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hDlg, int id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
 }
 '@
 
@@ -335,12 +348,26 @@ function Wait-Button {
 
 function Invoke-UiElement {
   param($Element)
+  # UIA exposes these buttons as Button on the CI theme and as Pane on a
+  # desktop theme. Invoke is reliable for Button; Pane has no working action,
+  # so post BM_CLICK to its native handle instead.
+  if ($Element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button) {
+    try {
+      $pattern = $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+      $pattern.Invoke()
+      return
+    } catch { }
+    try {
+      $legacy = $Element.GetCurrentPattern([System.Windows.Automation.LegacyIAccessiblePattern]::Pattern)
+      $legacy.DoDefaultAction()
+      return
+    } catch { }
+  }
   $handle = $Element.Current.NativeWindowHandle
   if ($handle -ne 0) {
     [QuartetWin32]::PostMessage([IntPtr]$handle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
   } else {
-    $pattern = $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-    $pattern.Invoke()
+    throw "The control has no native handle or invoke pattern."
   }
 }
 
@@ -374,99 +401,83 @@ function Write-UiDiagnostics {
   }
 }
 
+function Get-HeaderText {
+  param($Window)
+  $header = [QuartetWin32]::GetDlgItem([IntPtr]$Window.Current.NativeWindowHandle, 1037)
+  if ($header -eq [IntPtr]::Zero) { return "" }
+  $buffer = New-Object System.Text.StringBuilder 512
+  [QuartetWin32]::GetWindowText($header, $buffer, 512) | Out-Null
+  return $buffer.ToString()
+}
+
+function Send-Idok {
+  param($Window)
+  # WM_COMMAND/IDOK goes to the active page's default button, so hidden pages
+  # and themed control types cannot send the click to the wrong page.
+  [QuartetWin32]::PostMessage([IntPtr]$Window.Current.NativeWindowHandle, 0x0111, [IntPtr]1, [IntPtr]::Zero) | Out-Null
+}
+
 function Install-Interactive {
   Write-Host "[interactive] starting the setup"
   $process = Start-Process -FilePath $setup -ArgumentList ("/D=" + $installDir) -PassThru
   $window = Wait-SetupWindow $process 120
 
-  $checkbox = $null
-  for ($step = 0; $step -lt 6; $step++) {
-    # The checkbox is the marker for the active legacy page; hidden pages keep
-    # their controls in the tree, so a hit test is what distinguishes them.
-    $checkbox = Find-UiElement $window "Any" "Remove the old Quartet program installs (your documents stay)" "Button"
-    if ($null -ne $checkbox) { break }
-    $next = Find-UiElement $window "Any" "Next >" "Button" $true
-    if ($null -ne $next) {
-      Invoke-UiElement $next
-      $deadline = (Get-Date).AddSeconds(5)
-      while ((Get-Date) -lt $deadline) {
-        $checkbox = Find-UiElement $window "Any" "Remove the old Quartet program installs (your documents stay)" "Button"
-        if ($null -ne $checkbox) { break }
-        Start-Sleep -Milliseconds 250
-      }
-      if ($null -ne $checkbox) { break }
-    } else {
-      Start-Sleep -Milliseconds 500
-    }
+  $header = ""
+  for ($step = 0; $step -lt 8; $step++) {
+    $header = Get-HeaderText $window
+    Write-Host ("[interactive] header: " + $header)
+    if ($header -like "*Remove the old Quartet apps*") { break }
+    Send-Idok $window
+    Start-Sleep -Milliseconds 1200
   }
-  Assert-True ($null -ne $checkbox) "The interactive setup never showed the legacy cleanup page."
+  Assert-True ($header -like "*Remove the old Quartet apps*") "The interactive setup never showed the legacy cleanup page."
   Write-Host "[interactive] legacy page found"
 
+  $checkbox = Find-UiElement $window "Any" "Remove the old Quartet program installs (your documents stay)" "Button"
+  Assert-True ($null -ne $checkbox) "The legacy cleanup checkbox is missing."
   Assert-True ((Get-CheckState $checkbox) -eq 1) "The legacy cleanup checkbox is not checked by default."
   Write-Host "[interactive] cleanup checkbox is checked"
 
-  # MUI labels the last page before InstFiles "Install", and our custom page
-  # sits after the directory page, so accept either label here.
-  $action = Wait-Button $window @("Install", "Next >") 30
-  Write-Host ("[interactive] advancing with '" + $action.Current.Name + "'")
-  Invoke-UiElement $action
-  Start-Sleep -Milliseconds 700
+  Send-Idok $window
+  Write-Host "[interactive] install started; waiting for Finish"
+  $finish = $false
+  $finishButton = $null
+  $deadline = (Get-Date).AddSeconds(240)
+  while ((Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 1000
+    if ($process.HasExited) {
+      if ($process.ExitCode -eq 0) { $finish = $true; break }
+      throw ("The interactive setup exited with " + $process.ExitCode)
+    }
+    $header = Get-HeaderText $window
+    if ($header -like "*Completing*") { $finish = $true; break }
+    $finishButton = Find-UiElement $window "Any" "Finish" "Button" $true
+    if ($null -ne $finishButton) { $finish = $true; break }
+  }
+  if (-not $finish) {
+    Write-UiDiagnostics $process
+    throw "The interactive setup never reached Finish."
+  }
 
-  if ($action.Current.Name -like "*Next*") {
-    $action = Wait-Button $window @("Install", "Finish") 120
-  }
-  if ($action.Current.Name -like "*Install*") {
-    Invoke-UiElement $action
-    Write-Host "[interactive] install started; waiting for Finish"
-    $finish = $null
-    $clicks = 0
-    $deadline = (Get-Date).AddSeconds(180)
-    while ((Get-Date) -lt $deadline) {
-      if ($process.HasExited) { throw ("The setup exited before Finish with " + $process.ExitCode) }
-      $current = Get-SetupWindow $process.Id
-      if ($null -eq $current) { Start-Sleep -Milliseconds 500; continue }
-      $finish = Find-UiElement $current "Any" "Finish" "Button" $true
-      if ($null -ne $finish) { break }
-      $retry = Find-UiElement $current "Any" "Install" "Button" $true
-      if ($null -ne $retry -and $clicks -lt 5) {
-        Write-Host ("[interactive] Install still present, enabled=" + $retry.Current.IsEnabled + "; attempt " + ($clicks + 1))
-        if ($retry.Current.IsEnabled) {
-          Invoke-UiElement $retry
-          $clicks++
-        }
-      }
-      Start-Sleep -Milliseconds 2000
-    }
-    if ($null -eq $finish) {
-      Write-UiDiagnostics $process
-      foreach ($app in $legacyApps) {
-        $log = Join-Path (Join-Path $fixtureRoot $app.Key) "invoked.txt"
-        Write-Host ("[debug] " + $app.Label + " stub log: " + $(if (Test-Path $log) { (Get-Content $log -Raw).Trim() } else { "missing" }))
-      }
-      throw "The interactive setup never reached Finish."
-    }
-  } else {
-    $finish = $action
-  }
   $run = Find-UiElement $window "Any" "Run Quartet Office" "Button"
-  if ($null -ne $run) {
-    if ((Get-CheckState $run) -eq 1) { Invoke-UiElement $run }
-  }
-  Invoke-UiElement $finish
+  if ($null -ne $run -and (Get-CheckState $run) -eq 1) { Invoke-UiElement $run }
+  Send-Idok $window
   if (-not $process.WaitForExit(120000)) { throw "The interactive setup did not exit." }
   Assert-True ($process.ExitCode -eq 0) ("The interactive setup exited with " + $process.ExitCode)
   Start-Sleep -Milliseconds 500
   Stop-Quartet
+  Resolve-AppDir
 }
 
 function Install-Silent {
   Write-Host "[silent] starting the setup"
   $process = Start-Process -FilePath $setup -ArgumentList ("/S /D=" + $installDir) -Wait -PassThru
   Assert-True ($process.ExitCode -eq 0) ("The silent setup exited with " + $process.ExitCode)
+  Resolve-AppDir
 }
 
 function Uninstall {
-  $uninstaller = Join-Path $installDir ("Uninstall " + $name + ".exe")
+  $uninstaller = Join-Path $appDir ("Uninstall " + $name + ".exe")
   Assert-True (Test-Path $uninstaller) ("Missing uninstaller: " + $uninstaller)
   $process = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
   if ($process.ExitCode -ne 0) { Write-Host ("[warn] uninstaller exited with " + $process.ExitCode) }
@@ -480,7 +491,7 @@ $env:QUARTET_FIXTURE_PROFILE = $fixtureProfile
 Write-Host "[fixture] five 2.4.1 keys and one 3.0.0 decoy are installed"
 Install-Interactive
 Assert-LegacyRan $false
-Assert-Associations (Join-Path $installDir $exeName)
+Assert-Associations (Join-Path $appDir $exeName)
 Assert-True (Test-Path $startShortcut) "The interactive install did not create the Start Menu shortcut."
 Assert-Profile
 Uninstall
@@ -491,7 +502,7 @@ Write-Host "[interactive] passed"
 Reset-Fixture
 Install-Silent
 Assert-LegacyRan $false
-Assert-Associations (Join-Path $installDir $exeName)
+Assert-Associations (Join-Path $appDir $exeName)
 Assert-Profile
 Uninstall
 Write-Host "[silent] passed"
