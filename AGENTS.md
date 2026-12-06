@@ -580,6 +580,11 @@ section and bump the "Last verified" line:
   (the `quartet.` prefix lives in `store`). Debounce typing saves at ~500 ms.
 - Death by a thousand toasts: keep copy short and factual ("Saved", "Opened in
   Docs") — never claim something happened that didn't.
+- **Pin commits to the BoardHydra card they serve.** The board is linked to
+  this repository with auto-linking on, so end the commit message with the
+  card's tag: `bh-` plus the last eight characters of its id (also shown in the
+  card's GitHub section), for example `bh-a8009463`. Add one tag per card, and
+  several when a commit serves more than one.
 - Read the file before editing it; the modules are small and self-contained.
 - New UI gets a token from `styles.css`, a `data-tab` placement in `index.html`
   (or none if it should always show), and a `title` attribute. No inline colours.
