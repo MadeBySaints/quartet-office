@@ -14,6 +14,11 @@ contextBridge.exposeInMainWorld("desktop", {
   openApp(appName, fileId){
     ipcRenderer.send("quartet:open-app", { app: String(appName || ""), fileId: fileId || null });
   },
+  /* The shell tells the one window which program tab to show (menu, a second
+     launch, a hand-off from another feature). */
+  onOpenApp(callback){
+    ipcRenderer.on("quartet:go-app", (event, payload) => callback(payload || {}));
+  },
   /* A document link never navigates the app window. Only http(s) targets reach
      the system browser; the shell validates the scheme again. */
   openExternal(url){ return ipcRenderer.invoke("quartet:open-external", String(url || "")); },

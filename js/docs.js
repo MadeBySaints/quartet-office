@@ -49,7 +49,6 @@
   function saveNow(){
     if(!fileId) return;
     const ok = files.save(fileId, { html: bodyEl.innerHTML, page: pageCfg }, nameEl.value.trim() || "Untitled document");
-    if(App.singleApp) document.title = (nameEl.value.trim() || "Untitled document") + " · Quartet Docs";
     flash(savedEl, ok);
     updateImageMeter();
   }
@@ -79,7 +78,6 @@
     setMode(true);
     updateWords();
     updateImageMeter();
-    if(App.singleApp) document.title = (data.name || "Untitled document") + " · Quartet Docs";
   }
 
   function newDoc(){

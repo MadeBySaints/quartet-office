@@ -18,7 +18,7 @@
     const empty = $("#photo-empty");
     if(empty){
       empty.querySelector("h2").textContent = "Photos could not start";
-      empty.querySelector("p").textContent = "The canvas engine did not load. Reinstall Quartet Photos.";
+      empty.querySelector("p").textContent = "The canvas engine did not load. Reinstall Quartet Office.";
     }
     return;
   }
@@ -2821,7 +2821,7 @@
   }
 
   document.addEventListener("keydown", e => {
-    const visible = App.singleApp === "photos" || $("#view-photos").classList.contains("active");
+    const visible = $("#view-photos").classList.contains("active");
     if(!visible || !canvas) return;
     const focused = document.activeElement;
     const tag = focused && focused.tagName ? focused.tagName.toLowerCase() : "";

@@ -2,10 +2,9 @@
 
 /* Quartet Office desktop shell.
 
-   One process owns every window so that all apps share a single local
-   store. Each window is one app: `--app=docs`, `--app=sheets`, and so on.
-   Launching a shortcut while Quartet is already running forwards the request
-   to the running process instead of starting a second copy. */
+   One process owns one window, and that window holds every program behind a
+   tab strip. Launching the shortcut while Quartet is already running forwards
+   the request to the running process instead of starting a second copy. */
 
 const { app, BrowserWindow, Menu, ipcMain, protocol, shell, dialog, session } = require("electron");
 const path = require("node:path");
@@ -16,29 +15,17 @@ const tls = require("node:tls");
 const { serveAsset } = require("./asset-path");
 
 const ROOT = path.join(__dirname, "..");
-const APPS = { docs: "Docs", sheets: "Sheets", slides: "Slides", photos: "Photos" };
-const APP_NAMES = Object.keys(APPS);
+/* The rail's tabs, in order. They are also the menu's Ctrl+1..5 targets. */
+const APPS = { docs: "Docs", sheets: "Sheets", slides: "Slides", photos: "Photos", connect: "Connectors" };
+const SURFACES = Object.keys(APPS);
 
 /* ---------------------------------------------------- packaged identity */
 
-/* Every packaged build ships resources/quartet-app.json naming the app it
-   opens (the Office build names none). All five builds deliberately share a
-   single profile, so the files you already have open in all of them. */
-function packagedAppName(){
-  try {
-    const file = path.join(process.resourcesPath || "", "quartet-app.json");
-    const config = JSON.parse(fs.readFileSync(file, "utf8"));
-    return APPS[config.app] ? config.app : null;
-  } catch(e){
-    return null;
-  }
-}
+const BUILD_NAME = app.isPackaged ? "Quartet Office" : "(dev)";
 
-const packagedApp = packagedAppName();
-
-/* All builds share one profile on purpose. QUARTET_USER_DATA exists so a test
-   or a portable copy can run beside the installed app without fighting it for
-   the single-instance lock. */
+/* The installed app keeps one profile on purpose. QUARTET_USER_DATA exists so a
+   test or a portable copy can run beside it without fighting the
+   single-instance lock. */
 const PROFILE = process.env.QUARTET_USER_DATA
   ? path.resolve(process.env.QUARTET_USER_DATA)
   : path.join(app.getPath("appData"), "Quartet Office");
@@ -85,13 +72,6 @@ const CONNECTOR_FILE = path.join(PROFILE, smoke ? "connectors-smoke.json" : "con
 const VERSION_DIR = path.join(PROFILE, smoke ? "versions-smoke" : "versions");
 const VERSION_KEEP = 10;
 const validFileId = id => /^[a-z0-9]{4,40}$/i.test(String(id || ""));
-
-function requestedApp(argv){
-  const flag = argv.filter(a => a.indexOf("--app=") === 0)[0];
-  if(!flag) return null;
-  const name = flag.slice("--app=".length);
-  return APPS[name] ? name : null;
-}
 
 /* A file passed by the shell (a double-click on an associated document) opens
    in the matching app. Paths are only accepted when they name a real file with
@@ -144,8 +124,8 @@ function serve(){
 
 /* --------------------------------------------------------------- windows */
 
-function iconFor(appName){
-  const name = (appName || "office") + ".ico";
+function iconFor(){
+  const name = "office.ico";
   if(app.isPackaged){
     const packed = path.join(process.resourcesPath, "icons", name);
     if(fs.existsSync(packed)) return packed;
@@ -154,23 +134,22 @@ function iconFor(appName){
   return fs.existsSync(file) ? file : undefined;
 }
 
-function createWindow(appName){
-  const key = appName || "office";
+function createWindow(){
+  const key = "office";
   const existing = windows.get(key);
   if(existing && !existing.isDestroyed()){
     if(!smoke){ existing.show(); existing.focus(); }
     return existing;
   }
 
-  const isOffice = !appName;
   const win = new BrowserWindow({
-    width: isOffice ? 1280 : 1180,
-    height: isOffice ? 840 : 800,
-    minWidth: isOffice ? 900 : 720,
+    width: 1280,
+    height: 840,
+    minWidth: 900,
     minHeight: 560,
     show: false,
-    title: isOffice ? "Quartet Office" : "Quartet " + APPS[appName],
-    icon: iconFor(appName),
+    title: "Quartet Office",
+    icon: iconFor(),
     backgroundColor: "#f3f4f7",
     autoHideMenuBar: true,
     webPreferences: {
@@ -202,7 +181,7 @@ function createWindow(appName){
   win.webContents.on("will-navigate", stayInApp);
   win.webContents.on("will-redirect", stayInApp);
 
-  win.loadURL("quartet://app/index.html" + (appName ? "?app=" + appName : ""));
+  win.loadURL("quartet://app/index.html");
   return win;
 }
 
@@ -245,18 +224,16 @@ function openPresenter(){
   return win;
 }
 
-function openApp(appName, fileId){
+/* Switching programs is a tab change in the one window, never a new window. */
+function showApp(appName, fileId){
   if(!APPS[appName]) return null;
-  const already = windows.get(appName);
-  const win = createWindow(appName);
-
-  if(fileId){
-    if(already && !already.webContents.isLoading()){
-      already.webContents.send("quartet:open-file", fileId);
-    } else {
-      win.webContents.once("did-finish-load", () => win.webContents.send("quartet:open-file", fileId));
-    }
-  }
+  const win = createWindow();
+  const send = () => {
+    if(win.isDestroyed()) return;
+    win.webContents.send("quartet:go-app", { app: appName, fileId: fileId || null });
+  };
+  if(win.webContents.isLoading()) win.webContents.once("did-finish-load", send);
+  else send();
   if(!smoke){ win.show(); win.focus(); }
   return win;
 }
@@ -266,18 +243,11 @@ function openApp(appName, fileId){
 function buildMenu(){
   const appMenu = {
     label: "Quartet",
-    submenu: [
-      {
-        label: "Office home",
-        accelerator: "CmdOrCtrl+0",
-        click(){ createWindow(null); }
-      },
-      { type: "separator" }
-    ].concat(APP_NAMES.map((name, i) => ({
+    submenu: SURFACES.map((name, i) => ({
       label: APPS[name],
       accelerator: "CmdOrCtrl+" + (i + 1),
-      click(){ openApp(name); }
-    }))).concat([
+      click(){ showApp(name); }
+    })).concat([
       { type: "separator" },
       { role: "quit" }
     ])
@@ -345,7 +315,7 @@ async function runSmoke(win){
       await new Promise(resolve => win.webContents.once("did-finish-load", resolve));
     }
     result = await win.webContents.executeJavaScript(`(function(){
-      var probe = { app: window.App ? "loaded" : "missing", desktop: false, store: false, apps: "", active: "", single: "" };
+      var probe = { app: window.App ? "loaded" : "missing", desktop: false, store: false, apps: "", active: "", tabs: 0, selected: "" };
       try { probe.desktop = !!(window.desktop && window.desktop.isDesktop); } catch(e){ probe.desktop = String(e); }
       try {
         localStorage.setItem("quartet.__smoke", "1");
@@ -354,8 +324,10 @@ async function runSmoke(win){
       } catch(e){ probe.store = String(e); }
       if(window.App){
         probe.apps = Object.keys(App.apps).sort().join(",");
-        probe.single = App.singleApp || "";
+        var selected = document.querySelector('.rail-btn[aria-selected="true"]');
+        probe.selected = selected ? selected.dataset.app : "";
       }
+      probe.tabs = document.querySelectorAll('.rail-btn[role="tab"]').length;
       probe.active = (document.querySelector(".view.active") || {}).id || "";
       probe.cells = document.querySelectorAll("#sheet td").length;
       probe.rail = getComputedStyle(document.querySelector(".rail")).display;
@@ -368,8 +340,8 @@ async function runSmoke(win){
   }
 
   console.log("SMOKE " + JSON.stringify(result));
-  console.log("SMOKE_BUILD " + (packagedApp || "(dev)") + " profile=" + app.getPath("userData") +
-    " icon=" + (iconFor(packagedApp) ? path.basename(iconFor(packagedApp)) : "(none)"));
+  console.log("SMOKE_BUILD " + BUILD_NAME + " profile=" + app.getPath("userData") +
+    " icon=" + (iconFor() ? path.basename(iconFor()) : "(none)"));
 
   /* Conditional formatting, slide themes/layouts and the File backstage. */
   let features = null;
@@ -1064,16 +1036,17 @@ async function runSmoke(win){
     const id = await win.webContents.executeJavaScript(
       'App.Files.create("sheet", "__smoke sheet", { active:0, tabs:[{ name:"Sheet1", cells:{ A1:"7" }, style:{}, charts:[] }] }).id');
     await win.webContents.executeJavaScript("window.desktop.openApp('sheets', " + JSON.stringify(id) + ")");
-    const sheetsWin = await waitForWindow("sheets", 5000);
-    if(sheetsWin){
-      if(sheetsWin.webContents.isLoading()){
-        await new Promise(resolve => sheetsWin.webContents.once("did-finish-load", resolve));
-      }
-      await new Promise(resolve => setTimeout(resolve, 300));
-      handoff = await sheetsWin.webContents.executeJavaScript(
-        '({ name: document.querySelector("#sheet-name").value, ' +
+    /* One window: the hand-off must switch to the Sheets tab in this window. */
+    for(let i = 0; i < 50 && !handoff; i++){
+      await new Promise(resolve => setTimeout(resolve, 100));
+      const state = await win.webContents.executeJavaScript(
+        '({ active: (document.querySelector(".view.active") || {}).id, ' +
+        'name: document.querySelector("#sheet-name").value, ' +
         'cell: (document.querySelector(\'#sheet td[data-r="0"][data-c="0"]\') || {}).textContent, ' +
         'title: document.title })');
+      if(state.active === "view-sheets" && state.name === "__smoke sheet" && state.cell === "7"){
+        handoff = state;
+      }
     }
     await win.webContents.executeJavaScript(
       'App.Files.all().filter(f => f.name === "__smoke sheet").forEach(f => App.Files.remove(f.id))');
@@ -1637,21 +1610,19 @@ async function runSmoke(win){
 
 /* ---------------------------------------------------------------- startup */
 
-/* One process owns the shared profile. Launching a different build hands its
-   identity over in additionalData and the running process opens that window. */
-if(!app.requestSingleInstanceLock({ app: packagedApp })){
+/* One process owns the shared profile. A second launch hands its arguments to
+   the running process, which switches to the requested tab. */
+if(!app.requestSingleInstanceLock()){
   if(smoke) console.log("SMOKE_LOCKED another Quartet window owns the app");
   app.quit();
 } else {
   if(smoke) console.log("SMOKE_START profile=" + app.getPath("userData"));
   app.on("second-instance", (event, argv, workingDir, additionalData) => {
     const file = associatedFile(argv);
-    if(file){ deliverAssociatedFile(openApp(file.app), file); return; }
-    const wanted = additionalData && APPS[additionalData.app]
-      ? additionalData.app
-      : requestedApp(argv);
-    if(wanted){ openApp(wanted); return; }
-    const win = createWindow(null);
+    if(file){ deliverAssociatedFile(showApp(file.app), file); return; }
+    const wanted = additionalData && APPS[additionalData.app] ? additionalData.app : null;
+    if(wanted){ showApp(wanted); return; }
+    const win = createWindow();
     if(!smoke){ win.show(); win.focus(); }
   });
 
@@ -1674,7 +1645,7 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
       if(!fromApp(event)) return;
       const data = payload || {};
       if(!APPS[data.app]) return;
-      openApp(data.app, data.fileId || null);
+      showApp(data.app, data.fileId || null);
     });
 
     /* Automatic backups live on disk, not in localStorage: the renderer's store
@@ -2725,8 +2696,8 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
     });
 
     const launch = associatedFile(process.argv);
-    const win = createWindow(packagedApp || (launch ? launch.app : requestedApp(process.argv)));
-    if(launch && (!packagedApp || packagedApp === launch.app)) deliverAssociatedFile(win, launch);
+    const win = launch ? showApp(launch.app) : createWindow();
+    if(launch) deliverAssociatedFile(win, launch);
     if(smoke) runSmoke(win);
   });
 
@@ -2735,6 +2706,6 @@ if(!app.requestSingleInstanceLock({ app: packagedApp })){
   });
 
   app.on("activate", () => {
-    if(BrowserWindow.getAllWindows().length === 0) createWindow(null);
+    if(BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 }

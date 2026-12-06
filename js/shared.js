@@ -5,15 +5,14 @@ window.App = (function(){
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const KEY = k => "quartet." + k;
 
-  /* Desktop windows launch with ?app=docs and show that app only. Switching
-     to another app then opens its own window instead of swapping views. */
-  const singleApp = (function(){
+  /* One window holds every program behind the rail's tab strip. `?app=` only
+     chooses which tab opens first; switching tabs never opens another window. */
+  const initialApp = (function(){
     try { return new URLSearchParams(location.search).get("app"); }
     catch(e){ return null; }
   })();
   const DESKTOP = !!(window.desktop && window.desktop.isDesktop);
   const APP_LABELS = { docs: "Docs", sheets: "Sheets", slides: "Slides", photos: "Photos", connect: "Connectors" };
-  const APP_ACCENTS = { docs: "#2b579a", sheets: "#217346", slides: "#c43e1c", photos: "#0f7b8a", office: "#0f172a" };
 
   /* ------------------------------------------------------------ storage */
 
@@ -523,8 +522,8 @@ window.App = (function(){
       b.append(label, kind, snippet);
       b.addEventListener("click", () => {
         closeGlobalSearch();
-        /* openFile routes to the right window in single-app mode and switches
-           the view in the hub; calling goTo first would open it twice. */
+        /* openFile switches to the right tab and opens the file; calling goTo
+           first would open it twice. */
         BridgeOpen(hit.meta.id);
       });
       gsearchList.appendChild(b);
@@ -562,10 +561,8 @@ window.App = (function(){
   });
 
   function openVersionsForActive(){
-    const name = singleApp || (function(){
-      const view = $(".view.active");
-      return view ? view.id.replace("view-", "") : "";
-    })();
+    const view = $(".view.active");
+    const name = view ? view.id.replace("view-", "") : "";
     const api = apps[name];
     const id = api && api.active ? api.active() : null;
     if(!id) return toast("Open a file first.");
@@ -844,7 +841,6 @@ window.App = (function(){
   let bsSection = "recent";
 
   function backstageApp(){
-    if(singleApp && BACKSTAGE[singleApp]) return singleApp;
     const view = $(".view.active");
     const name = view ? view.id.replace("view-", "") : "docs";
     return BACKSTAGE[name] ? name : "docs";
@@ -1174,10 +1170,7 @@ window.App = (function(){
   }
 
   function commandList(){
-    const go = app => () => {
-      if(singleApp && window.desktop && singleApp !== app){ window.desktop.openApp(app); return; }
-      goTo(app);
-    };
+    const go = app => () => goTo(app);
     const press = id => () => {
       const el = $("#" + id);
       if(el) el.click();
@@ -1200,7 +1193,7 @@ window.App = (function(){
       { label: "Follow the Windows theme", hint: "Theme", run: () => setTheme("system") }
     ];
     APPS.forEach(app => items.unshift({ label: "Open " + APP_LABELS[app], hint: "App", run: go(app) }));
-    if(!singleApp) items.unshift({ label: "Open Connectors", hint: "App", run: () => goTo("connect") });
+    items.unshift({ label: "Open Connectors", hint: "App", run: () => goTo("connect") });
     return items.concat(extraCommands);
   }
 
@@ -1282,7 +1275,7 @@ window.App = (function(){
     }
     if(mod && (e.key === "f" || e.key === "F")){
       const view = $(".view.active");
-      const app = singleApp || (view ? view.id.replace("view-", "") : "");
+      const app = view ? view.id.replace("view-", "") : "";
       if(app === "docs"){
         e.preventDefault();
         const btn = $("#doc-find-btn");
@@ -1299,15 +1292,22 @@ window.App = (function(){
   const SURFACES = APPS.concat(["connect"]);
   const apps = {};
 
+  /* The rail is a real tab strip: one tab is selected at a time and only it is
+     in the Tab order, so arrow keys and Ctrl+Tab can move between programs. */
+  function paintTabs(app){
+    $$(".rail-btn").forEach(b => {
+      const on = b.dataset.app === app;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+      b.tabIndex = on ? 0 : -1;
+    });
+  }
+
   function goTo(app){
     if(SURFACES.indexOf(app) === -1) return;
-    if(singleApp && app !== singleApp){
-      if(app !== "connect" && DESKTOP && window.desktop.openApp) window.desktop.openApp(app);
-      return;
-    }
-    $$(".rail-btn").forEach(b => b.classList.toggle("active", b.dataset.app === app));
+    paintTabs(app);
     $$(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + app));
-    if(!singleApp && app !== "connect") store.set("lastApp", app);
+    if(app !== "connect") store.set("lastApp", app);
     if(app === "connect"){
       const api = window.App && window.App.Connectors;
       if(api && api.show) api.show();
@@ -1320,10 +1320,8 @@ window.App = (function(){
   /* -------------------------------------------------------- undo / redo */
 
   function viewScope(){
-    const name = singleApp || (function(){
-      const view = $(".view.active");
-      return view ? view.id.replace("view-", "") : "";
-    })();
+    const view = $(".view.active");
+    const name = view ? view.id.replace("view-", "") : "";
     /* Photos has one undo stack per open document, so it names its own scope. */
     if(name === "photos" && apps.photos && apps.photos.scope){
       const scope = apps.photos.scope();
@@ -1507,16 +1505,46 @@ window.App = (function(){
 
   $$(".rail-btn").forEach(btn => btn.addEventListener("click", () => goTo(btn.dataset.app)));
 
+  /* A vertical tablist: arrows move between programs, Home/End jump to the
+     ends, and the selected tab receives focus. */
+  const railEl = $(".rail");
+  if(railEl){
+    railEl.addEventListener("keydown", e => {
+      if(["ArrowDown", "ArrowUp", "Home", "End"].indexOf(e.key) === -1) return;
+      const tabs = $$(".rail-btn");
+      const current = tabs.indexOf(document.activeElement);
+      if(current === -1) return;
+      e.preventDefault();
+      const next = e.key === "Home" ? 0
+        : e.key === "End" ? tabs.length - 1
+        : (current + (e.key === "ArrowDown" ? 1 : -1) + tabs.length) % tabs.length;
+      tabs[next].focus();
+      goTo(tabs[next].dataset.app);
+    });
+  }
+
+  document.addEventListener("keydown", e => {
+    if(!(e.metaKey || e.ctrlKey) || e.key !== "Tab") return;
+    const p = $("#present"), s = $("#sorter");
+    if((p && p.classList.contains("on")) || (s && s.classList.contains("on"))) return;
+    e.preventDefault();
+    const tabs = $$(".rail-btn").map(b => b.dataset.app);
+    const active = $(".rail-btn.active");
+    const current = active ? tabs.indexOf(active.dataset.app) : 0;
+    const step = e.shiftKey ? -1 : 1;
+    goTo(tabs[(current + step + tabs.length) % tabs.length]);
+  });
+
   document.addEventListener("keydown", e => {
     if(!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
     const i = parseInt(e.key, 10) - 1;
-    if(isNaN(i) || i < 0 || i >= APPS.length) return;
+    if(isNaN(i) || i < 0 || i >= SURFACES.length) return;
     const p = $("#present"), s = $("#sorter");
     if((p && p.classList.contains("on")) || (s && s.classList.contains("on"))) return;
     const tag = (e.target.tagName || "").toLowerCase();
     if(tag === "input" || tag === "textarea" || tag === "select") return;
     e.preventDefault();
-    goTo(APPS[i]);
+    goTo(SURFACES[i]);
   });
 
   const backupBtn = $("#backup-btn");
@@ -1535,19 +1563,27 @@ window.App = (function(){
   setTimeout(() => { autoBackup(); }, 2500);
 
   if(DESKTOP){
-    /* The page title wins over the window title, so name each window here. */
-    document.title = singleApp && APP_LABELS[singleApp]
-      ? "Quartet " + APP_LABELS[singleApp]
-      : "Quartet Office";
+    /* The page title wins over the window title, so name the one window here. */
+    document.title = "Quartet Office";
   }
 
-  if(singleApp){
-    document.documentElement.classList.add("single-app");
-    document.documentElement.style.setProperty("--app-accent", APP_ACCENTS[singleApp] || APP_ACCENTS.office);
-    goTo(singleApp);
-  } else {
-    const lastApp = store.get("lastApp", null);
-    if(lastApp && SURFACES.indexOf(lastApp) !== -1) goTo(lastApp);
+  const landing = initialApp && SURFACES.indexOf(initialApp) !== -1
+    ? initialApp
+    : store.get("lastApp", null);
+  goTo(landing && SURFACES.indexOf(landing) !== -1 ? landing : "docs");
+
+  /* The shell asks the one window to switch tabs (menu, shortcut, hand-off). */
+  if(DESKTOP && window.desktop.onOpenApp){
+    window.desktop.onOpenApp(payload => {
+      const data = payload || {};
+      if(SURFACES.indexOf(data.app) === -1) return;
+      goTo(data.app);
+      if(!data.fileId) return;
+      const meta = Files.meta(data.fileId);
+      if(!meta) return;
+      const api = apps[KINDS[meta.kind].app];
+      if(api && api.open) api.open(data.fileId);
+    });
   }
 
   /* Another window can ask this one to open a particular file. */
@@ -1556,7 +1592,6 @@ window.App = (function(){
       const meta = Files.meta(id);
       if(!meta) return;
       const target = KINDS[meta.kind].app;
-      if(singleApp && target !== singleApp) return;
       goTo(target);
       const api = apps[target];
       if(api && api.open) api.open(id);
@@ -1576,9 +1611,9 @@ window.App = (function(){
     versions: Versions,
     bundles: { export: bundleExport, import: bundleImport },
     pdf,
-    version: "2.3.0",
+    version: "3.0.0",
     backstage: { open: openBackstage, close: closeBackstage },
     ribbonTab,
-    desktop: DESKTOP, singleApp
+    desktop: DESKTOP, initialApp
   };
 })();

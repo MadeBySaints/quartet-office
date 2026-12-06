@@ -7,10 +7,9 @@ window.App.Bridge = (function(){
 
   const { files, ui, toast, escapeHtml } = App;
 
-  /* In a single-app desktop window the other app isn't on this page, so the
-     hand-off becomes: write the file here, then open it in its own window. */
+  /* One window holds every program, so a hand-off always inserts in place. */
   function detached(){
-    return !!(App.singleApp && window.desktop && window.desktop.openApp);
+    return false;
   }
 
   function books(){ return files.list("sheet"); }
@@ -283,7 +282,7 @@ window.App.Bridge = (function(){
     const meta = files.meta(id);
     if(!meta){ toast("That file is gone."); return; }
     const app = files.KINDS[meta.kind].app;
-    if(detached() && App.singleApp !== app){
+    if(detached()){
       window.desktop.openApp(app, id);
       return;
     }

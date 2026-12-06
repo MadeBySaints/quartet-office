@@ -382,7 +382,6 @@
       tabs: book.tabs
     };
     const ok = files.save(fileId, payload, nameEl.value.trim() || "Untitled workbook");
-    if(App.singleApp) document.title = (nameEl.value.trim() || "Untitled workbook") + " · Quartet Sheets";
     const now = JSON.stringify(payload);
     if(baseSnap != null && now !== baseSnap){
       const before = baseSnap;
@@ -2640,7 +2639,6 @@
     Formula.setWorkbook(book);
 
     nameEl.value = data.name || "Untitled workbook";
-    if(App.singleApp) document.title = (data.name || "Untitled workbook") + " · Quartet Sheets";
     sel = { ar: 0, ac: 0, fr: 0, fc: 0 };
     editing = false;
     editingRef = null;

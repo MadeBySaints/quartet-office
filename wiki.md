@@ -3,7 +3,8 @@
 How the suite works and why. Paths are in `index.md`; rules and commands in
 `AGENTS.md`.
 
-Last verified: 2026-12-06 · v2.4.1 · a navigation-guarded, sandboxed shell with
+Last verified: 2026-12-06 · v3.0.0 · one window with Docs/Sheets/Slides/Photos
+tabs, a navigation-guarded, sandboxed shell with
 a CSP and sender-checked IPC, undo/redo, growable sheets with merges,
 number formats, named ranges and styled XLSX import/export, DOCX import and
 DOCX/PPTX/PDF export, Docs safe links/image budget/table tools/find options,
@@ -12,31 +13,32 @@ editable slide tables, a presenter window, PDF/image slides, per-element builds
 and PPTX timing, per-file version history, search across every file, the
 Fabric.js Photos editor with tabs, saved projects and annotation, and BYOC
 connectors (Discord, Slack/Teams/generic webhooks and SMTP email) in place.
-The five NSIS installers are verified end to end on a clean Windows runner.
+The NSIS installer is verified end to end on a clean Windows runner.
 
 ## 1. Runtime architecture
 
 ```
-Electron main process (desktop/main.js)  ── owns the profile, one or more windows
+Electron main process (desktop/main.js)  ── owns the profile and the one window
    │  quartet:// protocol  → serves index.html, styles.css, js/* from the app root
-   │  IPC: quartet:open-app  (renderer → main)   open/raise another app's window
+   │  IPC: quartet:open-app  (renderer → main)   switch to a program tab
+   │  IPC: quartet:go-app    (main → renderer)   "show this tab (and file id)"
    │  IPC: quartet:open-file (main → renderer)   "open this file id"
    │  IPC: quartet:connector-*  credential; quartet:discord-*  outbound request
    │       quartet:webhook-*    Slack/generic endpoint; quartet:pdf-save
    │       quartet:xlsx-pick    expand a chosen workbook; quartet:version-*
    ▼
-BrowserWindow (one per app: office hub, docs, sheets, slides, photos)
-   │  preload.js → window.desktop = { isDesktop, platform, openApp, onOpenFile,
-   │                                 backups, photos, connectors, hooks, pdf,
-   │                                 xlsx, versions }   (no Node)
+BrowserWindow (one app window: Docs, Sheets, Slides, Photos, Connectors tabs)
+   │  preload.js → window.desktop = { isDesktop, platform, openApp, onOpenApp,
+   │                                 onOpenFile, backups, photos, connectors,
+   │                                 hooks, pdf, xlsx, versions }   (no Node)
    ▼
 Renderer: index.html + styles.css + js/*.js  (window.App namespace)
    └─ localStorage under %APPDATA%\Quartet Office
 ```
 
-- **One process, many windows.** `windows` is a `Map` keyed by app name; asking
-  for an app that is already open shows/focuses that window instead of making a
-  second one (`createWindow`).
+- **One process, one app window.** `windows` still holds the app window and the
+  presenter window. `createWindow()` returns the existing app window, and
+  `showApp()` sends `quartet:go-app` to it instead of creating a second one.
 - **Why a custom protocol:** `file://` gets no `localStorage`, and the suite is
   entirely localStorage-backed. `quartet://app/index.html` is registered as
   standard/secure, so storage, fetch and relative URLs behave like a real origin.
@@ -69,28 +71,27 @@ Renderer: index.html + styles.css + js/*.js  (window.App namespace)
   the element that opened it. File cards are `role="button"` with `tabindex="0"`
   and open on Enter or Space. `--smoke` checks all of those, including a modal's
   focus trap in both directions.
-- **Titles.** The page's `<title>` wins over `BrowserWindow`'s `title`, so the
-  shell sets a sensible initial title and `js/shared.js`/each app sets
-  `document.title` when a file opens (`"<file> · Quartet Docs"`).
+- **Title.** The page's `<title>` wins over `BrowserWindow`'s `title`, so
+  `js/shared.js` names the one window "Quartet Office" and opening a file does
+  not rename it.
 
-## 2. Modes: hub vs single app
+## 2. One window, five tabs
 
-| | Hub (`npm start`, or the Office shortcut) | Single app (`--app=docs`, Docs shortcut) |
-| --- | --- | --- |
-| Views | All five apps + rail | Only that app; rail hidden |
-| Navigation | `goTo()` swaps views in place | Opening another app opens that app's window |
-| Bridge inserts | Inserted into the current document/slide | New file created, then opened in its window |
-| Accent | Neutral | 3 px accent stripe, accent home heading (`--app-accent`) |
+The rail is a tab strip, not an app launcher: Docs, Sheets, Slides, Photos and
+Connectors are views in the same window. `goTo()` swaps the active view and
+persists `quartet.lastApp`; it never opens a window. Tabs carry `role="tab"` and
+`aria-selected` with a roving tabindex, so Arrow keys move between them and
+Ctrl+Tab cycles; Ctrl+1..5 jump straight to one.
 
-`App.singleApp` comes from `?app=<key>`. `js/bridge.js` decides with
-`detached() = singleApp && window.desktop.openApp`:
+The shell keeps exactly one app window. Menu commands, a second launch and
+`window.desktop.openApp()` from the bridge all call `showApp()`, which sends
+`quartet:go-app` to that window; the renderer switches tab and, when a file id is
+attached, opens it. An associated `.docx`/`.xlsx`/`.pptx` from Explorer arrives
+the same way: the shell picks the tab from the extension, then imports the file.
 
-- **Hub:** range/chart is inserted into the open document, or a new one is created
-  in place.
-- **Detached:** `files.create(...)` writes the payload, then
-  `window.desktop.openApp(target, id)` → main sends `quartet:open-file` to that
-  window (or creates it and sends after `did-finish-load`) → the target window's
-  `onOpenFile` opens the file.
+**Hand-off is in place.** `js/bridge.js` `detached()` is always false, so a sheet
+range or chart is inserted into the current document/slide, or a new file is
+made in the current tab instead of a second window.
 
 ## 3. Data model
 
@@ -287,71 +288,67 @@ of the quota is in use.
 
 Two targets share one app bundle and one manifest
 (`desktop/package-config.js`). `npm run package` → `desktop/package-apps.js`
-builds portables; `npm run installer` → `desktop/package-installers.js` builds
-per-user NSIS setups into `dist/installers/<key>/`. The installer target is
+builds the portable; `npm run installer` → `desktop/package-installers.js`
+builds the per-user NSIS setup into `dist/installers/office/`. The installer is
 assisted (`oneClick: false`, `perMachine: false`), so it needs no elevation and
-lets the user pick a folder. It creates a "Quartet Office" Start Menu group and
+lets the user pick a folder. It creates a "Quartet Office" Start Menu entry and
 an uninstaller, deliberately keeps `%APPDATA%\Quartet Office` on uninstall, and
-adds the app's native format to the Open With list: `.docx` for Docs, `.xlsx`
-for Sheets, `.pptx` for Slides; Office and Photos add none. It never writes the
-file type's default handler, so the user's current app stays the default until
-they choose Quartet; `build/assoc-*.nsh` removes the Open With entries on
-uninstall and clears a legacy default or `UserChoice` entry only when it points
-at Quartet's own ProgID. Windows can protect `UserChoice`, so that part is
-best-effort. A document opened this way arrives on the command line and is
-imported by the matching app (`quartet:open-associated`). Until a signing
-certificate is configured, SmartScreen shows "Windows protected your PC" for
-both the setup and the portable exe; that is expected, not a build failure.
+registers all three native formats (`.docx`, `.xlsx`, `.pptx`) as Open With
+choices on the one exe. It never writes a file type's default handler, so the
+user's current app stays the default until they choose Quartet;
+`build/assoc-office.nsh` removes the Open With entries on uninstall and clears a
+legacy default or `UserChoice` entry only when it points at Quartet's own
+ProgID. Windows can protect `UserChoice`, so that part is best-effort. A
+document opened this way arrives on the command line, `showApp()` switches to
+the matching tab, and the app imports it (`quartet:open-associated`). Until a
+signing certificate is configured, SmartScreen shows "Windows protected your PC"
+for both the setup and the portable exe; that is expected, not a build failure.
 
 A clean Windows runner verifies the target end to end.
-`.github/workflows/installers.yml` builds all five setups, then runs
-`desktop/verify-installers.ps1`: each setup is installed silently, each app is
-launched from its real Start Menu shortcut, each is uninstalled silently, and a
-sentinel in `%APPDATA%\Quartet Office` must survive every uninstall. The same pass checks
-the Open With entry and ProgID for Docs, Sheets and Slides. On a green `main`
-run the workflow marks the BoardHydra installer card complete. The verifier
-refuses to run without `CI=true`, so it cannot rewrite a developer's real
-shortcuts or profile, and it refuses to start unless the profile, Start Menu
-group, desktop shortcuts and the three ProgIDs/Open With values are absent. It
-also proves the launched window belongs to the installed exe the shortcut
-targets, and that uninstall removes both shortcuts and leaves the shared Start
-Menu group empty. Each app is a set of same-named Electron processes, so the
-verifier waits for **any** of them to own a titled window, then closes that
-window and waits for all of them to exit; watching only the first made Office
-fail in one run while its titled window was already open under another pid. The
-final mark step needs the `BOARDHYDRA_API_KEY` repository secret; without it a
-green run fails at that step.
+`.github/workflows/installers.yml` builds the setup, then runs
+`desktop/verify-installers.ps1`: it is installed silently, launched from its real
+Start Menu shortcut, uninstalled silently, and a sentinel in
+`%APPDATA%\Quartet Office` must survive. The same pass checks the three Open With
+entries and that every association command points at the installed exe. On a
+green `main` run the workflow marks the BoardHydra installer card complete. The
+verifier refuses to run without `CI=true`, so it cannot rewrite a developer's
+real shortcuts or profile, and it refuses to start unless the profile, Start
+Menu group, desktop shortcut and the three ProgIDs/Open With values are absent.
+It also proves the launched window belongs to the installed exe the shortcut
+targets, and that uninstall removes both shortcuts and leaves the Start Menu
+group empty. The app is a set of same-named Electron processes, so the verifier
+waits for **any** of them to own a titled window, then closes that window and
+waits for all of them to exit; watching only the first made Office fail in one
+run while its titled window was already open under another pid. The final mark
+step needs the `BOARDHYDRA_API_KEY` repository secret; without it a green run
+fails at that step.
 
 Both builders pass `publish: "never"`. CI has no `GH_TOKEN`, and electron-builder
 otherwise treats the CI environment as an implicit publish request and fails
 after creating the artifacts.
 
-`npm run package` → `desktop/package-apps.js` → for each key `office|docs|sheets|slides|photos`:
+`npm run package` → `desktop/package-apps.js` → one build:
 
-1. Spawn `node desktop/package-apps.js --single <key>` (electron-builder cannot
-   run twice in one process — the second call fails on internal state).
-2. electron-builder packs `index.html`, `styles.css`, `js/**`, `vendor/**`,
-   `desktop/main.js`, `desktop/preload.js`, `package.json` into `app.asar`, with:
-   - `extraResources`: `build/apps/<key>.json` → `resources/quartet-app.json`,
-     and `assets/icons/*.ico` → `resources/icons/`.
-   - `win.icon`: `assets/icons/<key>.ico`, `signExecutable: false` (resources are
-     edited, signing is skipped).
-   - `targets: portable` x64, output `dist/<key>/`.
-3. Result: `dist/<key>/Quartet <Label>.exe` (~106 MB) + `win-unpacked/`.
+1. electron-builder packs `index.html`, `styles.css`, `js/**`, `vendor/**`, the
+   desktop shell files and `package.json` into `app.asar`, with:
+   - `extraResources`: `assets/icons/*.ico` → `resources/icons/`.
+   - `win.icon`: `assets/icons/office.ico`, `signExecutable: false` (resources
+     are edited, signing is skipped).
+   - `targets: portable` x64, output `dist/office/`.
+2. Result: `dist/office/Quartet Office.exe` (~106 MB) + `win-unpacked/`.
 
-At launch the packaged app reads `resources/quartet-app.json` to learn its
-identity, forces `userData = %APPDATA%\Quartet Office`, and takes the
-single-instance lock with `{ app: <key> }`. A second launch of any build exits,
-handing its identity to the running process through `additionalData`, and the
-running process opens that app's window.
+At launch the app forces `userData = %APPDATA%\Quartet Office` and takes the
+single-instance lock. A second launch exits and hands its arguments to the
+running process, which switches to the requested tab or opens the file.
 
-**Shared profile is the point:** all five builds see the same `quartet.files`
-index, so a document made in Docs is listed in every app's home screen.
+**One profile is the point:** every tab sees the same `quartet.files` index, so a
+document made in Docs is listed in Sheets and Slides too.
 
-**Install:** `npm run shortcuts` copies each exe and its `.ico` into
-`%LOCALAPPDATA%\Programs\Quartet Office` and rewrites the five Desktop shortcuts
-with `TargetPath` = installed exe and `IconLocation` = installed `.ico`. The
-project folder can then move or disappear without breaking the shortcuts.
+**Install:** `npm run shortcuts` copies the exe and `office.ico` into
+`%LOCALAPPDATA%\Programs\Quartet Office` and rewrites the `Quartet Office`
+Desktop shortcut with `TargetPath` = installed exe and `IconLocation` = installed
+`.ico`. It removes the retired per-app shortcuts and copies. The project folder
+can then move or disappear without breaking the shortcut.
 
 ## 6. Icons and accents
 
@@ -363,12 +360,12 @@ project folder can then move or disappear without breaking the shortcuts.
   16/24/32/48/64/128/256, PNG-compressed inside the `.ico`.
 - **In the exe:** `win.icon` + resource editing, so Explorer and the taskbar see
   the right mark even without the shortcut's `IconLocation`.
-- **In the window:** `iconFor()` prefers `resources/icons/<key>.ico` when packaged
-  and falls back to `assets/icons/<key>.ico` in dev.
-- **In the shortcut:** `IconLocation` = `<install>\<key>.ico`.
-- **Accent:** `APP_ACCENTS` in `js/shared.js` sets `--app-accent`; `styles.css`
-  uses it for the top stripe, home heading, card hover and meta links in
-  single-app windows. Deck accent (`deck.accent`) is separate and per-deck.
+- **In the window:** `iconFor()` prefers `resources/icons/office.ico` when
+  packaged and falls back to `assets/icons/office.ico` in dev.
+- **In the shortcut:** `IconLocation` = `<install>\office.ico`.
+- **Accent:** each rail tab's dot uses its own fill token
+  (`--docs-fill`/`--sheets-fill`/…). Deck accent (`deck.accent`) is separate and
+  per-deck.
 
 ## 6a. Photos editor
 
@@ -526,8 +523,7 @@ Esc closes.
 opens `#gsearch`. `searchAll()` walks `quartet.files`, pulls the text out of each
 payload — document HTML, every cell in a workbook, slide titles/bullets/notes —
 and returns the file plus a snippet. Choosing a hit calls
-`App.Bridge.openFile`, which switches the hub view or opens the right single-app
-window.
+`App.Bridge.openFile`, which switches to the right tab and opens the file there.
 
 **File backstage.** The File tab of Docs, Sheets and Slides is not a panel tab:
 `.file-rtab` opens `#backstage`, a full-surface view with Recent (the last eight
@@ -633,12 +629,13 @@ npm test                    # node:test → ZIP, DOCX, PPTX, formulas, migration
 **Packaged app, headless** (hidden windows, no dialogs):
 ```bash
 QUARTET_USER_DATA="<temp>/qo-smoke" \
-  "dist/docs/win-unpacked/Quartet Docs.exe" --smoke
+  "dist/office/win-unpacked/Quartet Office.exe" --smoke
 ```
 `QUARTET_USER_DATA` gives the run its own profile, so it can start beside an
 open Quartet window. (`APPDATA` does not work: Electron resolves appData through
 the shell.) Pass = exit 0 with `SMOKE` (`app:"loaded"`, `desktop:true`,
-`store:true`, `apps:"docs,photos,sheets,slides"`), `SMOKE_BUILD … icon=docs.ico`,
+`store:true`, `apps:"docs,photos,sheets,slides"`, `tabs:5`, `selected:"docs"`),
+`SMOKE_BUILD Quartet Office … icon=office.ico`,
 `SMOKE_FEATURES` with `ruleFill:"rgb(255, 0, 0)"`, `slideTheme:"midnight"`,
 `slideLayout:"title"`, `masterBg:"#112233"`, `masterInk:"#ffeecc"`,
 `masterAutoInk:"#f7f4ff"`, `masterFont:"serif"`, `masterTitle:"1.2"`, `buildRows:2`, `backstage:true`,
@@ -709,22 +706,21 @@ Get-Process -Name 'Quartet*'                      # several = normal
 association; CI also performs the clean-VM install, Start Menu launch and
 uninstall with `desktop/verify-installers.ps1` (`.github/workflows/installers.yml`):
 ```bash
-npm run installer -- docs
-ls "dist/installers/docs/Quartet Docs Setup 2.4.1.exe"
-grep -E "assoc-docs|OpenWith|oneClick|perMachine" dist/installers/docs/builder-debug.yml
+npm run installer
+ls "dist/installers/office/Quartet Office Setup 3.0.0.exe"
+grep -E "assoc-office|OpenWith|oneClick|perMachine" dist/installers/office/builder-debug.yml
 ```
 
-**Icons actually differ** — extract each exe's icon and compare:
+**Icon** — the one exe should carry the Office mark:
 ```powershell
 Add-Type -AssemblyName System.Drawing
-[System.Drawing.Icon]::ExtractAssociatedIcon("…\Quartet Docs.exe").ToBitmap().GetPixel(2,16)
-# docs 43,87,154 · sheets 33,115,70 · slides 196,62,28
-# photos 15,123,138 · office 15,23,42
+[System.Drawing.Icon]::ExtractAssociatedIcon("…\Quartet Office.exe").ToBitmap().GetPixel(2,16)
+# office 15,23,42
 ```
 
 **Bundle contents**
 ```bash
-node -e "console.log(require('@electron/asar').listPackage('dist/docs/win-unpacked/resources/app.asar'))"
+node -e "console.log(require('@electron/asar').listPackage('dist/office/win-unpacked/resources/app.asar'))"
 ```
 
 ## 9. Troubleshooting
@@ -732,11 +728,11 @@ node -e "console.log(require('@electron/asar').listPackage('dist/docs/win-unpack
 | Symptom | Cause / fix |
 | --- | --- |
 | `Windows cannot find '…$f.exe'` dialog | Shell quoting in a test loop, not the app. Use explicit paths or PowerShell `Start-Process`; never `cmd /c start` with an unexpanded variable. |
-| Two `Quartet X.exe` processes, one window | The portable NSIS stub + the extracted app. Both have no `--type=` flag; only one owns a window. Not a second instance. |
+| Two `Quartet Office.exe` processes, one window | The portable NSIS stub + the extracted app. Both have no `--type=` flag; only one owns a window. Not a second instance. |
 | Old Electron icon on desktop/taskbar | Shortcut `IconLocation` must point at the `.ico` (rerun `npm run shortcuts`); Explorer may need a restart to drop its icon cache. Rebuild with `npm run package` so the exe carries its icon. |
 | App opens with no files | Wrong profile. `SMOKE_BUILD` prints the profile path; it must be `…\Roaming\Quartet Office`. Confirm `userData` was not changed. |
-| Taskbar shows one app's icon for all windows | Runtime icons missing (they were inside the asar). They must stay in `extraResources`. |
-| `Cannot read properties of null (reading 'from')` while packing | Two electron-builder runs in one process; use the per-app child process in `package-apps.js`. |
+| A second launch opens no new window | By design: there is one window. It switches to the requested tab, or opens the associated file, in the running instance. |
+| `Cannot read properties of null (reading 'from')` while packing | electron-builder keeps configuration state in-process; each target script runs one build and exits, never two in one process. |
 | `--smoke` prints nothing | Three causes: you ran the portable `.exe` (it swallows stdout — use `win-unpacked\Quartet <App>.exe`); another Quartet build is already running (the single-instance lock is app-wide, so the new process exits silently even with a different `APPDATA`); or `NODE_OPTIONS` is set in the shell (packaged Electron rejects it — run with `env -u NODE_OPTIONS`). |
 | Editor says "storage is full" | `localStorage` quota hit (~5–10 MB per origin). The saved indicator stays on "Not saved — storage full"; export or back up, delete a file, then click the indicator to retry. Large slide images (data URLs) are the usual culprit. |
 | Discord says "401 Unauthorized" | The token was rotated or copied wrong. Discord tokens are shown once; paste a fresh one in Connectors and press Test connection. A webhook URL from another channel must be replaced, not edited. |

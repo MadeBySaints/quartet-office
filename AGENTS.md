@@ -3,7 +3,8 @@
 Read this first in a new session. `index.md` maps every file and every place data
 lives; `wiki.md` explains how the pieces fit together and how to verify a change.
 
-Last verified: 2026-12-06 · app version 2.4.1 · a hardened shell (CSP, navigation
+Last verified: 2026-12-06 · app version 3.0.0 · one window with Docs, Sheets,
+Slides and Photos tabs · a hardened shell (CSP, navigation
 guard, IPC sender check), theme switching, ribbon tabs, command
 palette and global file search, Docs find & replace (options and all-document
 results), safe links, image budgeting, table tools and `.docx` import/export,
@@ -27,7 +28,7 @@ HTML/CSS/JS inside an Electron shell. No server, no accounts, and no network
 calls except the connector the user configures with their own credential.
 Documents live in the Electron profile's `localStorage`. Photos keeps its pixels
 out of that store: every photo is a tab, serialised to `photos\*.json` in the
-profile after each edit, and still exported to disk on demand. Five portable Windows builds share one profile so every app sees the same documents.
+profile after each edit, and still exported to disk on demand. One portable build holds every program in a single window, so each tab sees the same documents.
 
 The chrome borrows Office's shape (ribbon with Home/Insert/View tabs, a “Tell me”
 command search) on a Crownforge-style palette: near-black violet surfaces, gold
@@ -122,31 +123,29 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | Window, menu, protocol, packaging identity, smoke test | `desktop/main.js` |
 | Discord requests, connector credential file | `desktop/main.js` (connectors section) |
 | Page ↔ shell API | `desktop/preload.js` |
-| Build script (five portables) | `desktop/package-apps.js` |
-| Build script (five NSIS installers) | `desktop/package-installers.js` |
+| Build script (portable) | `desktop/package-apps.js` |
+| Build script (NSIS installer) | `desktop/package-installers.js` |
 | Install + desktop shortcuts | `desktop/make-shortcuts.ps1` |
 | Icons (generated from code) | `build/make-icons.py` → `assets/icons/` |
 
 ## Commands
 
 ```bash
-npm test                  # node:test — 93 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, packaging manifest and installer CI
-npm start                 # hub window (dev, all apps in one window)
-npm run docs              # docs-only window, same for sheets/slides/photos
-npm run package           # build all five portable exes (~8 min total)
-npm run package -- docs   # rebuild just one
-npm run installer         # build five per-user NSIS installers (~10 min)
-npm run installer -- docs # just one: Start Menu group, uninstaller, .docx
-npm run shortcuts         # copy builds to %LOCALAPPDATA%\Programs + rewrite Desktop shortcuts
-python build/make-icons.py   # redraw the five icons (run before packaging if changed)
+npm test                  # node:test — 95 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, single-app packaging and installer CI
+npm start                 # the app: one window with program tabs
+npm run package           # build the portable exe (~2 min)
+npm run installer         # build the per-user NSIS installer (~3 min)
+npm run shortcuts         # copy the build to %LOCALAPPDATA%\Programs + rewrite the Desktop shortcut
+python build/make-icons.py   # redraw the icons (run before packaging if changed)
 ```
 
 `.github/workflows/installers.yml` is the clean-runner acceptance for the
-installer target: it builds all five setups on `windows-latest`, runs
+installer target: it builds the setup on `windows-latest`, runs
 `desktop/verify-installers.ps1`, and marks the BoardHydra installer card
-complete on a green `main` run. The verifier installs each setup silently,
-launches the real Start Menu shortcut, uninstalls, and checks a sentinel in
-`%APPDATA%\Quartet Office`; it refuses to run without `CI=true`. The last job
+complete on a green `main` run. The verifier installs it silently, launches the
+real Start Menu shortcut, checks the three Open With entries, uninstalls, and
+checks a sentinel in `%APPDATA%\Quartet Office`; it refuses to run without
+`CI=true`. The last job
 PATCHes the Platform card and reads `dueComplete` back, so the repository needs
 the `BOARDHYDRA_API_KEY` secret (a BoardHydra Bearer key); without it a green
 acceptance turns red at the last step.
@@ -165,7 +164,7 @@ For anything touching the shell, packaging or data, use the **headless smoke tes
 
 ```bash
 QUARTET_USER_DATA="$TEMP/qo-smoke" \
-  "dist/docs/win-unpacked/Quartet Docs.exe" --smoke
+  "dist/office/win-unpacked/Quartet Office.exe" --smoke
 ```
 
 `QUARTET_USER_DATA` is the supported way to point a run at a scratch profile
@@ -174,7 +173,8 @@ appData through the shell, not the environment variable, so every run would grab
 the real profile and fight the running app for the single-instance lock.
 
 Expect `SMOKE {...}` with `desktop:true`, `store:true`, `apps:"docs,photos,sheets,slides"`,
-`SMOKE_BUILD docs profile=…\Quartet Office icon=docs.ico`,
+`tabs:5`, `selected:"docs"`,
+`SMOKE_BUILD Quartet Office profile=…\Quartet Office icon=office.ico`,
 `SMOKE_FEATURES {"ruleFill":"rgb(255, 0, 0)","slideTheme":"midnight","slideLayout":"title","backstage":true,…}`,
 `SMOKE_GROWTH {"before":480,"after":900,"undone":"1","redone":"42","structRows":11,…,"backupOk":true,…}`
 (growth, undo/redo, file-restore undo, row insertion and an automatic backup),
@@ -251,7 +251,8 @@ its bridge still answers; a smoke run never opens a real browser),
 inline script is blocked and records exactly that one violation — proving the
 collector in `js/theme-boot.js` works — and `Function` still runs for the Sheets
 formula engine), and a
-`SMOKE_HANDOFF` line with `name:"__smoke sheet"`, `cell:"7"`. Exit code 0
+`SMOKE_HANDOFF` line with `active:"view-sheets"`, `name:"__smoke sheet"`,
+`cell:"7"` (a hand-off must switch tabs in the same window). Exit code 0
 means every one of those passed. Delete the scratch profile afterwards.
 
 Two things silence the smoke run (it prints `SMOKE_LOCKED` only when the lock is
@@ -265,7 +266,7 @@ the cause):
 
 ```bash
 env -u NODE_OPTIONS QUARTET_USER_DATA="$TEMP/qo-smoke" \
-  "dist/docs/win-unpacked/Quartet Docs.exe" --smoke
+  "dist/office/win-unpacked/Quartet Office.exe" --smoke
 ```
 
 **Do not launch visible windows as a test unless the user asked for it** — extra
@@ -273,11 +274,11 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
 
 ## Packaging gotchas (learned the hard way)
 
-- **electron-builder cannot be invoked twice in one process** — the second call
-  fails with `Cannot read properties of null (reading 'from')`.
-  `desktop/package-apps.js` therefore spawns one child process per app.
+- **One build per process.** electron-builder keeps configuration state
+  in-process, so `package-apps.js` and `package-installers.js` each run a single
+  build and exit; do not loop several builds in one process.
 - **The portable `.exe` does not forward stdout.** Smoke output only appears from
-  `dist/<app>/win-unpacked/Quartet <App>.exe`.
+  `dist/office/win-unpacked/Quartet Office.exe`.
 - **A portable run has two processes**: the NSIS stub and the extracted app. The
   stub has no window. Count *window owners*, not processes, when checking the
   single-instance lock.
@@ -290,35 +291,35 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
 - **CI must not publish.** Both builders pass `publish: "never"`; without it
   electron-builder treats CI as an implicit publish and fails for a missing
   `GH_TOKEN`, even though the job only wants local build output.
-- **Installers are a separate target.** `npm run installer` builds NSIS setups
-  into `dist/installers/<key>/`; `npm run package` still makes portables. The
-  clean-runner check is `.github/workflows/installers.yml` +
-  `desktop/verify-installers.ps1`: all five are installed silently, launched
-  from their real Start Menu shortcuts, uninstalled, and the
+- **Installers are a separate target.** `npm run installer` builds the NSIS
+  setup into `dist/installers/office/`; `npm run package` still makes the
+  portable. The clean-runner check is `.github/workflows/installers.yml` +
+  `desktop/verify-installers.ps1`: the setup is installed silently, launched
+  from its real Start Menu shortcut, uninstalled, and the
   `%APPDATA%\Quartet Office` sentinel must survive. It is CI-only (needs
   `CI=true`) because it writes to the real Start Menu and profile. It refuses
-  to run unless the profile, Start Menu group, desktop shortcuts and the three
-  ProgIDs/Open With values are all absent, and it checks that each window
-  belongs to the exe its shortcut targets. An Electron app is several
-  same-named processes and the window owner is not necessarily the first one,
-  so it scans every `Get-Process` candidate for a non-zero `MainWindowHandle`;
-  picking the first made Office look dead in one run while diagnostics showed
-  its titled window open under another pid. Both
-  builders read `desktop/package-config.js`, so a file cannot exist in one
-  target and be missing from the other (the installer once omitted
-  `presenter.html`). The
-  setup is per-user (no elevation), creates a "Quartet Office" Start Menu group
-  and an uninstaller, keeps `%APPDATA%\Quartet Office` on uninstall, and adds
-  the app's own format to Windows' Open With list (`.docx`, `.xlsx`, `.pptx`)
+  to run unless the profile, Start Menu group, desktop shortcut and the three
+  ProgIDs/Open With values are all absent, and it checks that the window
+  belongs to the exe the shortcut targets and that every association command
+  points at that exe. An Electron app is several same-named processes and the
+  window owner is not necessarily the first one, so it scans every
+  `Get-Process` candidate for a non-zero `MainWindowHandle`; picking the first
+  made Office look dead in one run while diagnostics showed its titled window
+  open under another pid. Both builders read `desktop/package-config.js`, so a
+  file cannot exist in one target and be missing from the other (the installer
+  once omitted `presenter.html`). The setup is per-user (no elevation), creates
+  a "Quartet Office" Start Menu entry and an uninstaller, keeps
+  `%APPDATA%\Quartet Office` on uninstall, and registers all three native
+  formats as Open With choices on the one exe (`build/assoc-office.nsh`)
   without taking over the user's default handler; on uninstall the include
   removes those entries and clears a matching legacy default or `UserChoice`
   entry. Windows can protect `UserChoice`, so that cleanup is best-effort.
 - **Unsigned means SmartScreen.** Until a code-signing certificate exists,
   Windows shows "Windows protected your PC" for the setup and the portable exe;
   the user chooses More info → Run anyway. Never claim the warning is gone.
-- **Page `<title>` overrides the window title**, so `js/shared.js` and each app
-  set `document.title` explicitly in single-app mode.
-- Each exe is ~106 MB (a full Electron runtime). The installed set is ~528 MB.
+- **Page `<title>` overrides the window title**, so `js/shared.js` names the
+  one window "Quartet Office" explicitly; opening a file does not rename it.
+- The exe is ~106 MB (a full Electron runtime). The installed app is ~106 MB.
 - **Ribbon visibility is driven by `data-tab`.** `ribbonTab()` hides every
   `[data-tab]` element whose value isn't the active tab. Controls that must stay
   (back button, file name, saved indicator) simply carry no `data-tab` — adding
