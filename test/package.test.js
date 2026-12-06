@@ -116,8 +116,9 @@ test("the clean-runner workflow verifies the installer and marks the card", () =
   assert.match(workflow, /\.\/desktop\/verify-installers\.ps1/);
 
   const checks = fs.readFileSync(path.join(ROOT, ".github", "workflows", "checks.yml"), "utf8");
-  assert.match(checks, /Quartet Office\.exe" --smoke/, "CI must smoke the single-window shell");
-  assert.match(checks, /if \(\$LASTEXITCODE -ne 0\)/, "a failed smoke must fail the job");
+  assert.match(checks, /Quartet Office\.exe"/, "CI must smoke the single-window shell");
+  assert.match(checks, /-Wait -PassThru/, "CI must wait for the GUI-subsystem smoke run");
+  assert.match(checks, /if \(\$smoke\.ExitCode -ne 0\)/, "a failed smoke must fail the job");
   assert.match(workflow, /secrets\.BOARDHYDRA_API_KEY/);
   assert.match(workflow, /dueComplete = \$true/);
   assert.match(workflow, /if \(\$card\.dueComplete -ne \$true\)/);
