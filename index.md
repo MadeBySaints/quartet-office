@@ -3,7 +3,8 @@
 Where everything lives. Architecture and reasoning are in `wiki.md`; rules and
 commands in `AGENTS.md`.
 
-Last verified: 2026-12-06 · v2.4.1 · shell navigation guard, contained asset
+Last verified: 2026-12-06 · v3.0.0 · one app with Docs/Sheets/Slides/Photos tabs,
+shell navigation guard, contained asset
 protocol, CSP and honest save-failure state, storage meter, keyboard baseline,
 CI checks (including a clean-runner installer acceptance), undo/redo, growable
 sheets, merges/formats, NSIS installer target,
@@ -25,14 +26,14 @@ Quartet Office/
 │                             and the Connectors pane, docs find bar, present overlay,
 │                             sorter, File backstage, command palette, toast
 ├─ presenter.html             Standalone presenter window (current/next/notes/timer)
-├─ styles.css                 All styles (including .single-app accent rules)
-├─ package.json               Scripts, Electron/electron-builder dev deps, v2.4.1
+├─ styles.css                 All styles
+├─ package.json               Scripts, Electron/electron-builder dev deps, v3.0.0
 ├─ package-lock.json
 ├─ AGENTS.md · index.md · wiki.md
 ├─ js/                        Renderer (no build step, loaded in order by index.html)
-├─ test/*.test.js             node:test suites: 93 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, packaging, installer CI
-├─ .github/workflows/checks.yml  CI: syntax, tests, Docs portable artifact
-├─ .github/workflows/installers.yml  CI: five installers on a clean runner; marks the installer card
+├─ test/*.test.js             node:test suites: 95 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, single-app packaging, installer CI
+├─ .github/workflows/checks.yml  CI: syntax, tests, portable artifact
+├─ .github/workflows/installers.yml  CI: the installer on a clean runner; marks the installer card
 ├─ vendor/fabric.min.js       Fabric.js 7.4.0 UMD (MIT) — Photos canvas engine
 ├─ vendor/fabric.LICENSE      Fabric.js MIT licence (must ship with the bundle)
 ├─ desktop/                   Electron main process + preload + build tooling
@@ -60,7 +61,7 @@ and precede any import/export.
 | File | Exposes | Responsibility |
 | --- | --- | --- |
 | `js/theme-boot.js` | — | Pre-paint theme bootstrap: reads `quartet.theme` and sets `data-theme`/`data-theme-pref` before the stylesheet paints |
-| `js/shared.js` | `window.App` | `$`/`$$`, toast/flash/debounce/escapeHtml/relTime, `store` (`quartet.` prefix), `Files` (index + CRUD + `.quartet.json` bundles), legacy migration, modals (`ui.modal/ask/confirm/pick`), backup & restore, `goTo`, single-app detection, `--app-accent`, `onOpenFile`, theme engine (`App.theme`), ribbon tabs (`App.ribbonTab`), command palette (`App.palette`), File backstage (`App.backstage`), search across every file (`App.search`), per-file version history (`App.versions`), PDF export (`App.pdf`), undo/redo stacks (`App.history`), automatic backups (`App.backup`) |
+| `js/shared.js` | `window.App` | `$`/`$$`, toast/flash/debounce/escapeHtml/relTime, `store` (`quartet.` prefix), `Files` (index + CRUD + `.quartet.json` bundles), legacy migration, modals (`ui.modal/ask/confirm/pick`), backup & restore, `goTo` and the rail tab strip (`paintTabs`, roving tabindex, Ctrl+Tab), `initialApp`, `onOpenApp`, `onOpenFile`, theme engine (`App.theme`), ribbon tabs (`App.ribbonTab`), command palette (`App.palette`), File backstage (`App.backstage`), search across every file (`App.search`), per-file version history (`App.versions`), PDF export (`App.pdf`), undo/redo stacks (`App.history`), automatic backups (`App.backup`) |
 | `js/migrate.js` | `App.Migration` | Pure legacy migration (`lite.doc/sheet/deck` → file index); loaded before `shared.js` and tested by `node --test` |
 | `js/formula.js` | `App.Formula` | Sheets formula engine: cell/sheet references, named ranges, criteria functions, range aggregates; DOM-free and tested by `node --test` |
 | `js/zip.js` | `App.Zip` | Dependency-free stored-ZIP writer (`crc32`, `build`, `blob`) used to make `.docx`, `.xlsx` and `.pptx`; also loadable by `node --test` |
@@ -68,7 +69,7 @@ and precede any import/export.
 | `js/pptx.js` | `App.pptx` | PowerPoint writer (`build`): presentation, master, layout, theme, slides, text boxes, images, real `a:tbl` tables, deck transitions and `p:timing` element builds; converts SVG/WebP to PNG and returns the ZIP bytes. Reader (`read`): theme colours/fonts, master/layout backgrounds, text runs, pictures and grouped geometry from an existing `.pptx` |
 | `js/home.js` | `App.Home` | Shared file-browser grid (cards, rename, duplicate, delete, empty state) used by Docs/Sheets/Slides |
 | `js/charts.js` | `App.Charts` | SVG chart rendering (column/bar/line/pie) from a spec, `dataUrl()` for embedding |
-| `js/bridge.js` | `App.Bridge` | Sheet range → Doc/Slides, chart → Doc/Slides, share/open a file; in-place insert in the hub, detached hand-off in single-app windows |
+| `js/bridge.js` | `App.Bridge` | Sheet range → Doc/Slides, chart → Doc/Slides, share/open a file; always inserts in place in the current tab |
 | `js/docs.js` | `App.apps.docs` | Document editor: contenteditable title/body, ribbon commands, H1–H3, safe links, image insert with a 1600 px/650 KB fit and 3 MB document budget, table insert plus a row/column/merge/split/header/width toolbar with snapshot undo, page setup (margins, header/footer, page numbers), find & replace (match case, whole word, this/all documents, jump to hit), import (.txt/.md/.html and `.docx`), export (`.docx`, `.doc`, PDF, `.html`, `.txt`), print, word count, autosave |
 | `js/sheets.js` | `App.apps.sheets` | Growable grid (`rows`/`cols`, insert/delete row or column with reference shifting), merges (row/col span), fills, borders, number/date formats, named ranges, column widths and row heights, range selection, formula engine (SUM/MEDIAN/PRODUCT/POWER/… plus COUNTIF/SUMIF/AVERAGEIF and text helpers), cross-sheet refs and `$` absolutes, sort selection, freeze top row/first column, conditional formatting, per-range data validation (list/number/date/text with a dropdown and edit-time enforcement), tabs, charts per tab (column/stacked/bar/line/area/pie), CSV and XLSX import/export (import keeps bold/italic/alignment/fill/number formats, merges, widths, frozen panes and cellIs/containsText rules and reports skipped charts; export writes styles, merges, rules and data validation), PDF, snapshot undo for every write, `rangeTable()` / `listCharts()` / `chartSvg()` / `importEntries()` for the bridge and smoke, measured 400 × 60 open/edit |
 | `js/slides.js` | `App.apps.slides` | Deck editor: slides, thumbnails, notes, accents, per-slide layouts, deck themes, deck master plus per-layout overrides (background/ink/title face/type scale, readable auto-ink), rich text (bold/italic/underline/size/colour/bullets), free-placed images with drag/resize, editable slide tables, slide numbers, slide and per-element builds, fade/slide transitions, presenter window, apply-layout-to-all, sorter, chart slides, PDF/image deck import, `.pptx` import, snapshot undo, PPTX/PDF/self-contained HTML export |
@@ -85,11 +86,11 @@ and precede any import/export.
 | `desktop/smoke-slides.js` | Self-contained renderer probe for the Slides cards (layout overrides, tables, PPTX timing/table XML, themed grouped import); the presenter and PDF probes live in `desktop/main.js` |
 | `desktop/main.js` | Window host. `quartet://` privileged protocol serving the project root, MIME table, per-app `BrowserWindow`s with icon and title, menu (Ctrl+0..4), `quartet:open-app` / `quartet:open-file` IPC, command-line document opening (`quartet:open-associated` for `.docx`/`.xlsx`/`.pptx`), packaged identity from `resources/quartet-app.json`, shared `userData`, single-instance lock + `second-instance` forwarding, automatic-backup IPC (`quartet:backup-save/list/read`), photo-project IPC (`quartet:photo-save/list/read/remove/prune/pin`, ten unpinned plus pinned in `<userData>\photos`), connector IPC (`quartet:connector-*`, `quartet:discord-*`; secret in `<userData>\connectors.json`), document import IPC (`quartet:xlsx-pick`, `quartet:pptx-pick`, `quartet:pdf-import`), presenter IPC (`quartet:presenter-open/close`), mail IPC (`quartet:mail-*`, a `net`/`tls` SMTP client), `--smoke` harness |
 | `desktop/preload.js` | `contextBridge` → `window.desktop = { isDesktop, platform, openApp(app, fileId), onOpenFile(cb), onOpenAssociated(cb), backups, photos, connectors, hooks, mail, presenter, pdf, xlsx, pptx, versions }` — no Node beyond these |
-| `desktop/package-config.js` | One `APPS` / `FILES` / `ASSOCIATIONS` manifest shared by both Windows targets, so the portable and installer builds cannot drift |
-| `desktop/package-apps.js` | Builds five portable exes into `dist/<key>/`. Per-app child process; `win.icon`; `extraResources` (identity JSON + icons); the shared `files` list for the asar |
-| `desktop/package-installers.js` | Builds per-user NSIS setups into `dist/installers/<key>/`: assisted install, "Quartet Office" Start Menu group, uninstaller, Open With-only associations (`build/assoc-*.nsh`). `npm run installer`; portables stay `npm run package` |
-| `desktop/make-shortcuts.ps1` | Copies exes + `.ico` files to `%LOCALAPPDATA%\Programs\Quartet Office`, writes five Desktop shortcuts pointing at the installed copies, removes retired ZapChat/Teams entries |
-| `desktop/verify-installers.ps1` | CI-only clean-runner acceptance: refuses a dirty profile (processes, profile, Start Menu group, desktop shortcuts, ProgIDs), silently installs all five setups, launches each real Start Menu shortcut (scanning every same-named Electron process for the window owner and checking its exe), uninstalls (both shortcuts, Open With entries, empty Start Menu group), and checks a `%APPDATA%\Quartet Office` sentinel |
+| `desktop/package-config.js` | One `APP` / `FILES` / `ASSOCIATIONS` manifest shared by both Windows targets, so the portable and installer builds cannot drift |
+| `desktop/package-apps.js` | Builds the one portable exe into `dist/office/`; `win.icon`; `extraResources` (icons); the shared `files` list for the asar |
+| `desktop/package-installers.js` | Builds the per-user NSIS setup into `dist/installers/office/`: assisted install, "Quartet Office" Start Menu entry, uninstaller, Open With-only entries for `.docx`/`.xlsx`/`.pptx` on the one exe (`build/assoc-office.nsh`) |
+| `desktop/make-shortcuts.ps1` | Copies the exe and `office.ico` to `%LOCALAPPDATA%\Programs\Quartet Office`, writes the `Quartet Office` Desktop shortcut, removes retired per-app and ZapChat/Teams entries |
+| `desktop/verify-installers.ps1` | CI-only clean-runner acceptance: refuses a dirty profile (process, profile, Start Menu group, desktop shortcut, ProgIDs), silently installs the setup, launches its real Start Menu shortcut (scanning every same-named Electron process for the window owner and checking its exe), verifies the three association commands, uninstalls (both shortcuts, Open With entries, empty Start Menu group), and checks a `%APPDATA%\Quartet Office` sentinel |
 
 ## build/ and assets/
 
@@ -97,7 +98,7 @@ and precede any import/export.
 | --- | --- |
 | `build/apps/office.json` | `{"app": null}` — office/hub identity |
 | `build/apps/docs.json` … `photos.json` | `{"app": "<key>"}` — packaged identity, copied to `resources/quartet-app.json` |
-| `build/assoc-docs.nsh` … `assoc-slides.nsh` | Installer macros that add the native format to the Open With list and remove it on uninstall; the user's default handler is never changed |
+| `build/assoc-office.nsh` | Installer macros that add all three native formats to the Open With list pointing at the one exe, and remove them on uninstall; the user's default handler is never changed |
 | `build/make-icons.py` | Draws the five icons from shapes; writes to `assets/icons/` |
 | `assets/icons/<key>.ico` | 16/24/32/48/64/128/256 px icon — embedded in the exe, shipped to the window and used by the shortcuts |
 | `assets/icons/<key>.png` | 256 px preview copy |
@@ -107,25 +108,24 @@ Keys: `office`, `docs`, `sheets`, `slides`, `photos` (labels: Office, Docs, Shee
 ## dist/ — build output
 
 ```
-dist/<key>/Quartet <Label>.exe      portable single-file app (~106 MB)
-dist/<key>/win-unpacked/            unpacked build (stdout works here; used by --smoke)
-  Quartet <Label>.exe
+dist/office/Quartet Office.exe      portable single-file app (~106 MB)
+dist/office/win-unpacked/           unpacked build (stdout works here; used by --smoke)
+  Quartet Office.exe
   resources/app.asar                the whole renderer + main process
-  resources/quartet-app.json        this build's identity
   resources/icons/*.ico             unpacked icons (nativeImage can't read asar)
-dist/<key>/builder-*.yml            electron-builder metadata
-dist/installers/<key>/
-  Quartet <Label> Setup 2.4.1.exe    per-user NSIS installer
-  builder-debug.yml                  generated script (association + shortcuts)
+dist/office/builder-*.yml           electron-builder metadata
+dist/installers/office/
+  Quartet Office Setup 3.0.0.exe    per-user NSIS installer
+  builder-debug.yml                 generated script (associations + shortcuts)
 ```
 
-Installed copies (what the shortcuts run):
-`%LOCALAPPDATA%\Programs\Quartet Office\{Quartet Office.exe, Quartet Docs.exe, …, office.ico, …}`
+Installed copy (what the shortcut runs):
+`%LOCALAPPDATA%\Programs\Quartet Office\{Quartet Office.exe, office.ico}`
 
-Desktop shortcuts: `%USERPROFILE%\Desktop\Quartet {Office,Docs,Sheets,Slides,Photos}.lnk`.
-`npm run shortcuts` also removes retired `Quartet ZapChat.exe`, `zapchat.ico`,
-`Quartet Teams.exe`, `teams.ico` and their shortcuts if a previous install left
-them behind.
+Desktop shortcut: `%USERPROFILE%\Desktop\Quartet Office.lnk`.
+`npm run shortcuts` also removes retired per-app shortcuts and the `Quartet
+Docs/Sheets/Slides/Photos.exe` copies, plus `Quartet ZapChat.exe`,
+`Quartet Teams.exe` and their icons, if a previous install left them behind.
 
 ## Photos and the storage quota
 
@@ -156,8 +156,8 @@ still works, it just cannot reopen yesterday's photo.
 | Version snapshots (last 10 per file) | `%APPDATA%\Quartet Office\versions\<file id>\<timestamp>.json` — written through IPC at most every 5 minutes; restore from File → Version history |
 | Restore | Rail → **Restore** → pick that JSON (replaces everything) |
 
-All five builds deliberately resolve to this one profile, so a file made in Docs
-is listed in Sheets/Slides windows too. Photos is the exception: its
+The one app deliberately resolves to this one profile, so a file made in Docs
+is listed in the Sheets and Slides tabs too. Photos is the exception: its
 projects live in `photos\` as files, not in localStorage or the file index (see
 below).
 
@@ -169,7 +169,7 @@ below).
 | `quartet.file.<id>` | `js/shared.js` | One file's payload, see shapes below |
 | `quartet.open.doc` / `.sheet` / `.deck` | `js/docs.js`, `js/sheets.js`, `js/slides.js` | Last open file id per app (reopen on launch) |
 | `quartet.zapchat`, `quartet.teams`, `lite.teams` | retired chat builds | Left on disk untouched: no current code reads or writes them, so an old chat export can still be recovered by hand |
-| `quartet.lastApp` | `js/shared.js` | Last app in the hub window |
+| `quartet.lastApp` | `js/shared.js` | Last program tab shown |
 | `quartet.photo.last` | `js/photos.js` | Id of the most recent photo project, so the empty stage can offer “Reopen the last photo” |
 | `quartet.theme` | `js/shared.js`, `index.html` bootstrap | `"light"`, `"dark"` or `"system"` (default) |
 | `quartet.migrated` | `js/shared.js` | `2` once the legacy import has run |
@@ -193,10 +193,10 @@ Backups contain `{ app: "quartet-office", version: 2, files: [{ meta, data }] }`
 | The `quartet.` key prefix / storage wrapper | `js/shared.js` ≈ line 6, `store` ≈ line 40 |
 | `Files.create/save/remove` | `js/shared.js` ≈ line 150 |
 | Backup / restore | `js/shared.js` ≈ line 400 |
-| Single-app detection and accent | `js/shared.js` ≈ line 8 and `startup` block |
+| Rail tab strip and landing tab | `js/shared.js` (`paintTabs`, `goTo`, `startup`), `index.html` rail |
 | Window icon resolution | `desktop/main.js` `iconFor()` |
 | Shared profile + single-instance lock | `desktop/main.js` top and `startup` block |
-| Per-app identity JSON | `build/apps/*.json` → `resources/quartet-app.json` |
+| Tab hand-off from the shell | `desktop/main.js` (`showApp`, `quartet:go-app`), `js/shared.js` (`onOpenApp`) |
 | Icon drawing | `build/make-icons.py` |
 | Shortcut creation | `desktop/make-shortcuts.ps1` |
 | Formula engine | `js/sheets.js` (`evaluate`, `rangeTable`) |
@@ -242,7 +242,7 @@ Backups contain `{ app: "quartet-office", version: 2, files: [{ meta, data }] }`
 
 <!-- lore:start -->
 <!-- lore:managed -->
-_Generated by Lore on 6 Dec 2026 · 46 files · 25711 lines_
+_Generated by Lore on 6 Dec 2026 · 46 files · 25597 lines_
 
 ## Start here
 
@@ -253,7 +253,7 @@ _Generated by Lore on 6 Dec 2026 · 46 files · 25711 lines_
 
 ## Packages
 
-- `root` — Docs, Sheets, Slides and Photos as desktop apps that keep everything on this machine, plus BYOC Discord, Slack and Teams connectors.
+- `root` — Docs, Sheets, Slides and Photos in one offline desktop app, with a tab for each and BYOC Discord, Slack and Teams connectors.
 
 ## Commands
 
@@ -266,12 +266,12 @@ _Generated by Lore on 6 Dec 2026 · 46 files · 25711 lines_
 
 ## Git
 
-- Branch `main`
+- Branch `feat/single-app-tabs`
+- `df0b008` Close the one-app upgrade and tablist gaps · 6 Dec 2026
+- `6f3847a` Ship Quartet Office as one app with program tabs · 6 Dec 2026
+- `90fe3d4` Refresh the generated index map · 6 Dec 2026
 - `4d128e9` Hold every installer shortcut to the same proof · 6 Dec 2026
 - `363119c` Prove the installer launch and cleanup more strictly · 6 Dec 2026
-- `2e55cd0` Find the window across all Electron processes when launching installers · 6 Dec 2026
-- `cc8f4f0` Check the real shortcut target and diagnose launch failures · 6 Dec 2026
-- `3bfa728` Stop electron-builder from publishing on CI · 6 Dec 2026
 
 ## Languages
 
@@ -284,20 +284,23 @@ _Generated by Lore on 6 Dec 2026 · 46 files · 25711 lines_
 
 ## Layout
 
-- `js/` — 16 files, 13842 lines
-- `root files` — 11 files, 7217 lines
-- `desktop/` — 10 files, 3946 lines
-- `test/` — 7 files, 571 lines
-- `.github/` — 2 files, 135 lines
+- `js/` — 16 files, 13817 lines
+- `root files` — 11 files, 7223 lines
+- `desktop/` — 10 files, 3806 lines
+- `test/` — 7 files, 607 lines
+- `.github/` — 2 files, 144 lines
 
 ## Recently changed
 
-- `desktop/verify-installers.ps1` — today
-- `test/package.test.js` — today
-- `desktop/package-apps.js` — today
-- `desktop/package-installers.js` — today
-- `.github/workflows/installers.yml` — today
+- `.github/workflows/checks.yml` — today
 - `desktop/main.js` — today
+- `desktop/package-config.js` — today
+- `index.html` — today
+- `js/bridge.js` — today
+- `js/shared.js` — today
+- `package-lock.json` — today
+- `styles.css` — today
+- `test/package.test.js` — today
 
 ## Sessions
 

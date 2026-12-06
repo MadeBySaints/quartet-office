@@ -12,11 +12,13 @@
 <div class="app">
   <aside class="rail">
     <div class="brand">Quartet<span>office</span></div>
-    <button class="rail-btn active" data-app="docs"><span class="dot">W</span>Docs</button>
-    <button class="rail-btn" data-app="sheets"><span class="dot">X</span>Sheets</button>
-    <button class="rail-btn" data-app="slides"><span class="dot">P</span>Slides</button>
-    <button class="rail-btn" data-app="photos"><span class="dot">◉</span>Photos</button>
-    <button class="rail-btn" data-app="connect"><span class="dot">⌁</span>Connectors</button>
+    <div class="rail-tabs" role="tablist" aria-label="Programs" aria-orientation="vertical">
+      <button class="rail-btn active" data-app="docs" role="tab" aria-selected="true" tabindex="0" title="Docs (Ctrl+1)"><span class="dot">W</span>Docs</button>
+      <button class="rail-btn" data-app="sheets" role="tab" aria-selected="false" tabindex="-1" title="Sheets (Ctrl+2)"><span class="dot">X</span>Sheets</button>
+      <button class="rail-btn" data-app="slides" role="tab" aria-selected="false" tabindex="-1" title="Slides (Ctrl+3)"><span class="dot">P</span>Slides</button>
+      <button class="rail-btn" data-app="photos" role="tab" aria-selected="false" tabindex="-1" title="Photos (Ctrl+4)"><span class="dot">◉</span>Photos</button>
+      <button class="rail-btn" data-app="connect" role="tab" aria-selected="false" tabindex="-1" title="Connectors (Ctrl+5)"><span class="dot">⌁</span>Connectors</button>
+    </div>
     <button class="rail-search" id="tell-me" title="Search commands (Ctrl+K)"><span>⌕</span>Tell me</button>
     <button class="rail-search" id="global-search" title="Search every file (Ctrl+Shift+F)"><span>⌕</span>All files</button>
     <div class="rail-foot">

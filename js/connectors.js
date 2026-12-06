@@ -585,7 +585,7 @@
     }
   });
 
-  if(!App.singleApp && App.palette && App.palette.add){
+  if(App.palette && App.palette.add){
     App.palette.add({ label: "Open Connectors", hint: "App", run: () => App.goTo("connect") });
     App.palette.add({
       label: "Send a message to Discord", hint: "Connectors",

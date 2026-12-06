@@ -7,12 +7,6 @@ window.App.Bridge = (function(){
 
   const { files, ui, toast, escapeHtml } = App;
 
-  /* In a single-app desktop window the other app isn't on this page, so the
-     hand-off becomes: write the file here, then open it in its own window. */
-  function detached(){
-    return !!(App.singleApp && window.desktop && window.desktop.openApp);
-  }
-
   function books(){ return files.list("sheet"); }
 
   function chooseBook(title){
@@ -149,12 +143,6 @@ window.App.Bridge = (function(){
   }
 
   function tableToDoc(html, label){
-    if(detached()){
-      const meta = files.create("doc", label || "Table", { html });
-      window.desktop.openApp("docs", meta.id);
-      toast("Opened in Docs");
-      return;
-    }
     const docs = App.apps.docs;
     if(!docs) return;
     if(docs.active()){
@@ -169,12 +157,6 @@ window.App.Bridge = (function(){
   }
 
   function chartToDoc(chart){
-    if(detached()){
-      const meta = files.create("doc", chart.title, { html: figure(chart) });
-      window.desktop.openApp("docs", meta.id);
-      toast("Opened in Docs");
-      return;
-    }
     const docs = App.apps.docs;
     if(!docs) return;
     if(docs.active()){
@@ -188,16 +170,6 @@ window.App.Bridge = (function(){
   }
 
   function chartToSlide(chart){
-    if(detached()){
-      const meta = files.create("deck", chart.title, {
-        accent: "#c43e1c",
-        index: 0,
-        slides: [{ title: chart.title, body: "", notes: "", img: App.Charts.dataUrl(chart.svg) }]
-      });
-      window.desktop.openApp("slides", meta.id);
-      toast("Opened in Slides");
-      return;
-    }
     const slides = App.apps.slides;
     if(!slides) return;
     const img = App.Charts.dataUrl(chart.svg);
@@ -222,12 +194,6 @@ window.App.Bridge = (function(){
   function photoToDoc(photo){
     if(!photo || !photo.dataUrl) return;
     const title = photo.title || "Photo";
-    if(detached()){
-      const meta = files.create("doc", title, { html: photoFigure(photo) });
-      window.desktop.openApp("docs", meta.id);
-      toast("Opened in Docs");
-      return;
-    }
     const docs = App.apps.docs;
     if(!docs) return;
     if(docs.active()){
@@ -243,16 +209,6 @@ window.App.Bridge = (function(){
   function photoToSlide(photo){
     if(!photo || !photo.dataUrl) return;
     const title = photo.title || "Photo";
-    if(detached()){
-      const meta = files.create("deck", title, {
-        accent: "#c43e1c",
-        index: 0,
-        slides: [{ title, body: "", notes: "", img: photo.dataUrl }]
-      });
-      window.desktop.openApp("slides", meta.id);
-      toast("Opened in Slides");
-      return;
-    }
     const slides = App.apps.slides;
     if(!slides) return;
     if(slides.active()){
@@ -283,10 +239,6 @@ window.App.Bridge = (function(){
     const meta = files.meta(id);
     if(!meta){ toast("That file is gone."); return; }
     const app = files.KINDS[meta.kind].app;
-    if(detached() && App.singleApp !== app){
-      window.desktop.openApp(app, id);
-      return;
-    }
     App.goTo(app);
     const api = App.apps[app];
     if(api) api.open(id);

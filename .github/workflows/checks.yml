@@ -28,14 +28,23 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      - name: Build the Docs portable
-        run: npm run package -- docs
+      - name: Build the portable app
+        run: npm run package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
-      - name: Upload the Docs portable
+      # The smoke run is the only check that exercises the tab hand-off and the
+      # single-window shell end to end, so CI runs it on the packaged build.
+      - name: Smoke the single-window shell
+        shell: pwsh
+        run: |
+          $env:QUARTET_USER_DATA = Join-Path $env:RUNNER_TEMP "quartet-smoke"
+          & "dist/office/win-unpacked/Quartet Office.exe" --smoke
+          if ($LASTEXITCODE -ne 0) { throw "Smoke failed with exit code $LASTEXITCODE" }
+
+      - name: Upload the portable app
         uses: actions/upload-artifact@v4
         with:
-          name: quartet-docs-portable
-          path: dist/docs/Quartet Docs.exe
+          name: quartet-office-portable
+          path: dist/office/Quartet Office.exe
           if-no-files-found: error

@@ -1,9 +1,9 @@
 name: installers
 
-# Clean-runner acceptance for the five per-user NSIS installers: build every
-# setup, install it on a fresh Windows VM, launch it from the real Start Menu
-# shortcut, uninstall it, and prove %APPDATA%\Quartet Office survived. A green
-# run on main marks the installer card complete.
+# Clean-runner acceptance for the single per-user NSIS installer: build it,
+# install it on a fresh Windows VM, launch it from the real Start Menu shortcut,
+# uninstall it, and prove %APPDATA%\Quartet Office survived. A green run on main
+# marks the installer card complete.
 
 on:
   workflow_dispatch:
@@ -56,7 +56,7 @@ jobs:
 
       - run: npm ci
 
-      - name: Build all five installers
+      - name: Build the installer
         run: npm run installer
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"

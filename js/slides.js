@@ -196,7 +196,6 @@
       transition: deck.transition, numbers: deck.numbers,
       slides: deck.slides
     }, deckName.value.trim() || "Untitled deck");
-    if(App.singleApp) document.title = (deckName.value.trim() || "Untitled deck") + " · Quartet Slides";
 
     if(baseSnap != null){
       const now = stateSnap();
@@ -782,7 +781,6 @@
     selectedTable = null;
     index = deck.index;
     deckName.value = data.name || "Untitled deck";
-    if(App.singleApp) document.title = (data.name || "Untitled deck") + " · Quartet Slides";
     store.set("open.deck", id);
 
     setMode(true);
