@@ -61,6 +61,12 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
+      - name: Exercise the 2.4.1 to 3.0 upgrade fixture
+        shell: powershell
+        env:
+          CI: "true"
+        run: ./desktop/verify-upgrade.ps1
+
       - name: Install, launch from the Start Menu, and uninstall
         shell: pwsh
         run: ./desktop/verify-installers.ps1
