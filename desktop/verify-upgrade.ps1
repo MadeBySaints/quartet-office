@@ -133,7 +133,7 @@ class Stub
 $stubCs = Join-Path $fixtureRoot "stub.cs"
 $stubExe = Join-Path $fixtureRoot "stub.exe"
 Set-Content -Path $stubCs -Value $stubSource -Encoding UTF8
-& $csc /nologo /out:$stubExe $stubCs | Out-Null
+& $csc /nologo /target:winexe /out:$stubExe $stubCs | Out-Null
 Assert-True ($LASTEXITCODE -eq 0 -and (Test-Path $stubExe)) "The stub uninstaller did not compile."
 
 function New-LegacyFixture {
@@ -161,7 +161,7 @@ function Reset-Fixture {
   New-Item -ItemType Directory -Path $fixtureRoot, $fixtureProfile, $installRoot -Force | Out-Null
   Set-Content -Path $sentinel -Value "keep-me" -NoNewline -Encoding ascii
   Set-Content -Path $stubCs -Value $stubSource -Encoding UTF8
-  & $csc /nologo /out:$stubExe $stubCs | Out-Null
+  & $csc /nologo /target:winexe /out:$stubExe $stubCs | Out-Null
   Assert-True ($LASTEXITCODE -eq 0 -and (Test-Path $stubExe)) "The stub uninstaller did not recompile."
   foreach ($app in $legacyApps) {
     New-LegacyFixture -Label $app.Label -VersionText $app.Version -KeyName $app.Key | Out-Null
