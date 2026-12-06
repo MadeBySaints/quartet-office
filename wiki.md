@@ -325,7 +325,9 @@ A clean Windows runner verifies the target end to end.
 uninstallers plus a 3.0 decoy, then runs the real setup through the interactive
 cleanup page and again with `/S`. The stubs record their arguments, remove their
 keys, and delete a fixture profile unless `/KEEP_APP_DATA` arrives; the decoy
-must never run. Then `desktop/verify-installers.ps1`: it is installed silently,
+must never run. Each installed path must leave exactly one Start Menu shortcut
+and one desktop shortcut, both pointing at the installed exe, before uninstall
+removes them. Then `desktop/verify-installers.ps1`: it is installed silently,
 launched from its real Start Menu shortcut, uninstalled silently, and a sentinel in
 `%APPDATA%\Quartet Office` must survive. The same pass checks the three Open With
 entries and that every association command points at the installed exe. On a

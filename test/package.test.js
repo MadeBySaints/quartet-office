@@ -196,4 +196,6 @@ test("the clean-runner workflow verifies the installer and marks the card", () =
   assert.match(upgrade, /\/KEEP_APP_DATA/);
   assert.match(upgrade, /Assert-Profile/);
   assert.match(upgrade, /Assert-Associations/);
+  assert.match(upgrade, /Assert-Shortcuts/, "the upgrade must leave one Start Menu and one desktop shortcut");
+  assert.match(upgrade, /Get-ChildItem -Path \$startMenu -Filter \*\.lnk/, "the Start Menu group must hold exactly one shortcut");
 });

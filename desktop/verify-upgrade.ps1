@@ -194,6 +194,17 @@ function Assert-Associations {
   }
 }
 
+function Assert-Shortcuts {
+  param([string]$Exe)
+  Assert-True (Test-Path $startMenu) ("Missing Start Menu group: " + $startMenu)
+  $links = @(Get-ChildItem -Path $startMenu -Filter *.lnk -ErrorAction SilentlyContinue)
+  Assert-True ($links.Count -eq 1) ("Expected one Start Menu shortcut, found " + $links.Count)
+  Assert-True (Test-Path $startShortcut) ("Missing Start Menu shortcut: " + $startShortcut)
+  Assert-True (Test-Path $desktopShortcut) ("Missing desktop shortcut: " + $desktopShortcut)
+  Assert-True (($shell.CreateShortcut($startShortcut).TargetPath) -eq $Exe) "The Start Menu shortcut does not point at the installed exe"
+  Assert-True (($shell.CreateShortcut($desktopShortcut).TargetPath) -eq $Exe) "The desktop shortcut does not point at the installed exe"
+}
+
 function Assert-LegacyRan {
   param([bool]$ExpectDecoy)
   foreach ($app in $legacyApps) {
@@ -492,7 +503,7 @@ Write-Host "[fixture] five 2.4.1 keys and one 3.0.0 decoy are installed"
 Install-Interactive
 Assert-LegacyRan $false
 Assert-Associations (Join-Path $appDir $exeName)
-Assert-True (Test-Path $startShortcut) "The interactive install did not create the Start Menu shortcut."
+Assert-Shortcuts (Join-Path $appDir $exeName)
 Assert-Profile
 Uninstall
 Write-Host "[interactive] passed"
@@ -503,6 +514,7 @@ Reset-Fixture
 Install-Silent
 Assert-LegacyRan $false
 Assert-Associations (Join-Path $appDir $exeName)
+Assert-Shortcuts (Join-Path $appDir $exeName)
 Assert-Profile
 Uninstall
 Write-Host "[silent] passed"

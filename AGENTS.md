@@ -142,7 +142,8 @@ python build/make-icons.py   # redraw the icons (run before packaging if changed
 `.github/workflows/installers.yml` is the clean-runner acceptance for the
 installer target: it builds the setup on `windows-latest`, runs
 `desktop/verify-upgrade.ps1` (five stub 2.4.1 uninstall keys plus a 3.0 decoy,
-through both the interactive cleanup page and `/S`), then
+through both the interactive cleanup page and `/S`; each path must leave one
+Start Menu shortcut and one desktop shortcut pointing at the installed exe), then
 `desktop/verify-installers.ps1`, and marks the BoardHydra installer card
 complete on a green `main` run. The verifier installs it silently, launches the
 real Start Menu shortcut, checks the three Open With entries, uninstalls, and
