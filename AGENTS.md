@@ -315,13 +315,14 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   removes those entries and clears a matching legacy default or `UserChoice`
   entry. Windows can protect `UserChoice`, so that cleanup is best-effort. An
   upgrade from the five-app 2.4.1 install deletes the retired Start Menu and
-  desktop shortcuts, so one entry remains. When it finds the old Docs, Sheets,
-  Slides or Photos installs, the setup also offers (checked by default) to run
-  their uninstallers silently before copying v3, which frees the shared ProgIDs
-  before v3 registers them. The old **Quartet Office** launcher is deliberately
-  not matched: it shares v3's name, so its uninstaller must never run over the
-  new install. If the box is cleared, uninstall the old apps **before** v3: they
-  still own the shared ProgIDs and would clear v3's Open With entries.
+  desktop shortcuts, so one entry remains. When it finds any of the five 2.4.1
+  apps, the setup offers (checked by default) to run their uninstallers in place
+  before copying v3, which frees the shared ProgIDs before v3 registers them; a
+  silent `/S` upgrade does the same without the page. The old **Quartet Office**
+  launcher shares v3's name, so it is matched only when `DisplayVersion` starts
+  with `2.` — a v3 install is never handed to its own uninstaller. If the box is
+  cleared, uninstall the old apps **before** v3: they still own the shared
+  ProgIDs and would clear v3's Open With entries.
 - **Unsigned means SmartScreen.** Until a code-signing certificate exists,
   Windows shows "Windows protected your PC" for the setup and the portable exe;
   the user chooses More info → Run anyway. Never claim the warning is gone.

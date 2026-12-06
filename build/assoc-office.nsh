@@ -14,6 +14,7 @@ Var QuartetLegacyDocs
 Var QuartetLegacySheets
 Var QuartetLegacySlides
 Var QuartetLegacyPhotos
+Var QuartetLegacyOffice
 !endif
 
 !macro QuartetFormat EXT PROGID LABEL
@@ -51,6 +52,7 @@ Function QuartetLegacyCount
   StrCpy $QuartetLegacySheets ""
   StrCpy $QuartetLegacySlides ""
   StrCpy $QuartetLegacyPhotos ""
+  StrCpy $QuartetLegacyOffice ""
   StrCpy $R0 0
   QuartetLegacyCount_loop:
     EnumRegKey $R1 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall" $R0
@@ -74,8 +76,18 @@ Function QuartetLegacyCount
       Goto QuartetLegacyCount_next
     QuartetLegacyCount_photos:
     StrCpy $R3 $R2 14
-    StrCmp $R3 "Quartet Photos" 0 QuartetLegacyCount_next
+    StrCmp $R3 "Quartet Photos" 0 QuartetLegacyCount_office
       ReadRegStr $QuartetLegacyPhotos HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\$R1" "UninstallString"
+      Goto QuartetLegacyCount_next
+    QuartetLegacyCount_office:
+    ; The old launcher shares v3's name. Only a 2.x DisplayVersion may be
+    ; removed, so reinstalling or upgrading v3 never runs v3's own uninstaller.
+    StrCpy $R3 $R2 14
+    StrCmp $R3 "Quartet Office" 0 QuartetLegacyCount_next
+      ReadRegStr $R3 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\$R1" "DisplayVersion"
+      StrCpy $R3 $R3 2
+      StrCmp $R3 "2." 0 QuartetLegacyCount_next
+      ReadRegStr $QuartetLegacyOffice HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\$R1" "UninstallString"
     QuartetLegacyCount_next:
     IntOp $R0 $R0 + 1
     Goto QuartetLegacyCount_loop
@@ -87,6 +99,8 @@ Function QuartetLegacyCount
   StrCmp $QuartetLegacySlides "" +2
     IntOp $QuartetLegacyFound $QuartetLegacyFound + 1
   StrCmp $QuartetLegacyPhotos "" +2
+    IntOp $QuartetLegacyFound $QuartetLegacyFound + 1
+  StrCmp $QuartetLegacyOffice "" +2
     IntOp $QuartetLegacyFound $QuartetLegacyFound + 1
   Pop $R3
   Pop $R2
@@ -142,8 +156,12 @@ Function QuartetLegacyRun
     StrCpy $QuartetLegacyCommand $QuartetLegacySlides
     Call QuartetLegacyExec
   QuartetLegacyRun_photos:
-  StrCmp $QuartetLegacyPhotos "" QuartetLegacyRun_done
+  StrCmp $QuartetLegacyPhotos "" QuartetLegacyRun_office
     StrCpy $QuartetLegacyCommand $QuartetLegacyPhotos
+    Call QuartetLegacyExec
+  QuartetLegacyRun_office:
+  StrCmp $QuartetLegacyOffice "" QuartetLegacyRun_done
+    StrCpy $QuartetLegacyCommand $QuartetLegacyOffice
     Call QuartetLegacyExec
   QuartetLegacyRun_done:
 FunctionEnd
@@ -161,7 +179,7 @@ Function QuartetLegacyPageCreate
   ${If} $0 == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 34u "Quartet 2.4.1 installed Docs, Sheets, Slides and Photos as separate programs. Removing them now leaves one Quartet Office and stops an old uninstaller from clearing the new Open With entries."
+  ${NSD_CreateLabel} 0 0 100% 34u "Quartet 2.4.1 installed Office, Docs, Sheets, Slides and Photos as separate programs. Removing them now leaves one Quartet Office and stops an old uninstaller from clearing the new Open With entries."
   Pop $0
   ${NSD_CreateCheckbox} 0 42u 100% 12u "Remove the old Quartet program installs (your documents stay)"
   Pop $QuartetLegacyCheck
@@ -178,6 +196,16 @@ FunctionEnd
 
 !macro customPageAfterChangeDir
   Page custom QuartetLegacyPageCreate QuartetLegacyPageLeave
+!macroend
+
+/* A silent /S install cannot show the page, so an unattended upgrade removes
+   the 2.x apps without asking. The version guard above keeps v3 out of it. */
+!macro customInit
+  ${If} ${Silent}
+    Call QuartetLegacyCount
+    StrCmp $QuartetLegacyFound "0" +2
+      Call QuartetLegacyRun
+  ${EndIf}
 !macroend
 !endif
 

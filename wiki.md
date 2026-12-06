@@ -309,11 +309,15 @@ the matching tab, and the app imports it (`quartet:open-associated`). Until a
 signing certificate is configured, SmartScreen shows "Windows protected your PC"
 for both the setup and the portable exe; that is expected, not a build failure.
 
-**Upgrading from 2.4.1:** the installer deletes the five retired Start Menu and
-Desktop shortcuts, so one entry remains. The old per-app program folders are left
-for their own uninstallers (Settings → Apps). Uninstall those **before**
-installing v3 where possible: each old uninstaller still owns the shared ProgIDs
-and would remove v3's Open With entries.
+**Upgrading from 2.4.1:** the setup replaces the old Office shortcut and deletes
+the four retired program shortcuts, so one visible entry remains. When it finds
+any of the five 2.4.1 apps, it offers (checked by default) to run their
+uninstallers in place before installing; a silent `/S` upgrade does that without
+the page. Each old uninstaller runs with `/KEEP_APP_DATA`, and the old **Quartet
+Office** launcher is matched only when its `DisplayVersion` starts with `2.`, so
+v3 never uninstalls itself. If the cleanup box is cleared, uninstall the old apps
+**before** v3: each old uninstaller still owns the shared ProgIDs and would
+remove v3's Open With entries.
 
 A clean Windows runner verifies the target end to end.
 `.github/workflows/installers.yml` builds the setup, then runs

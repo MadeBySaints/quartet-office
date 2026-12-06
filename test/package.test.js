@@ -66,8 +66,13 @@ test("the installer registers Open With entries on the one exe and removes them"
   assert.match(include, /Function QuartetLegacyExec/);
   assert.match(include, /\/KEEP_APP_DATA/);
   assert.match(include, /_\?=\$R2/, "the legacy uninstaller must run in place so the setup waits");
-  assert.doesNotMatch(include, /StrCmp \$R[23] "Quartet Office"/,
-    "the old launcher shares v3's name and must never be uninstalled");
+  assert.match(include, /!macro customInit/);
+  assert.match(include, /\$\{Silent\}/, "a silent upgrade must still clean up");
+  const officeAt = include.indexOf('StrCmp $R3 "Quartet Office"');
+  assert.ok(officeAt !== -1, "the old launcher must be detected");
+  const officeBlock = include.slice(officeAt, officeAt + 420);
+  assert.match(officeBlock, /DisplayVersion/);
+  assert.match(officeBlock, /StrCmp \$R3 "2\."/, "only a 2.x launcher may be removed");
   ["Docs", "Sheets", "Slides", "Photos"].forEach(label => {
     assert.ok(include.includes('StrCmp $R3 "Quartet ' + label + '"'),
       "upgrade must detect the retired " + label + " install by name prefix");
