@@ -64,13 +64,24 @@
      round trip, otherwise undo, tab switches and saved projects would forget a
      layer's name, its tone stack, its lock and the photo's original size. */
   const PHOTO_PROPS = ["photoLabel", "photoTone", "photoStraighten", "photoFitScale",
-    "photoNativeW", "photoNativeH", "photoBadge", "photoLocked"];
+    "photoNativeW", "photoNativeH", "photoBadge", "photoLocked", "photoMask"];
   [fabric.Image, fabric.Text, fabric.IText, fabric.Textbox, fabric.Rect, fabric.Ellipse,
    fabric.Path, fabric.Group, fabric.Triangle, fabric.Circle, fabric.Line].forEach(Ctor => {
     if(!Ctor || !Ctor.prototype || Ctor.prototype.__photoProps) return;
     const base = Ctor.prototype.toObject;
     Ctor.prototype.toObject = function(props){
-      return base.call(this, PHOTO_PROPS.concat(props || []));
+      const out = base.call(this, PHOTO_PROPS.concat(props || []));
+      /* Fabric's group reviver cannot rebuild a clipPath, so keep the mask as
+         plain data and rebuild the circle after load. */
+      if(this.clipPath && this.clipPath.type === "circle"){
+        out.photoMask = {
+          radius: this.clipPath.radius,
+          left: this.clipPath.left,
+          top: this.clipPath.top
+        };
+      }
+      delete out.clipPath;
+      return out;
     };
     Ctor.prototype.__photoProps = true;
   });
@@ -175,6 +186,36 @@
     };
   }
 
+  function normalizeMasks(json){
+    (json.objects || []).forEach(o => {
+      if(o && !o.photoMask && o.clipPath && o.clipPath.type === "circle"){
+        o.photoMask = {
+          radius: o.clipPath.radius,
+          left: o.clipPath.left,
+          top: o.clipPath.top
+        };
+      }
+      if(o) delete o.clipPath;
+      if(o && o.objects) normalizeMasks(o);
+    });
+    return json;
+  }
+
+  function restoreMasks(objects){
+    (objects || []).forEach(o => {
+      if(o && o.photoMask && !o.clipPath){
+        o.clipPath = new fabric.Circle({
+          radius: o.photoMask.radius,
+          left: o.photoMask.left,
+          top: o.photoMask.top,
+          originX: "center",
+          originY: "center"
+        });
+      }
+      if(o && o._objects) restoreMasks(o._objects);
+    });
+  }
+
   function commit(label){
     if(!canvas || !docW || suppress) return;
     if(comparing) endCompare();
@@ -209,13 +250,14 @@
       stage.classList.toggle("has-doc", !!docW);
       autoFit = false;
       applyZoom();
+      restoreMasks(canvas.getObjects());
       if(!keepTool) setTool("move");
       refreshInspector();
       canvas.requestRenderAll();
       paintSaved();
     };
     try {
-      const result = canvas.loadFromJSON(JSON.parse(snap.json));
+      const result = canvas.loadFromJSON(normalizeMasks(JSON.parse(snap.json)));
       if(result && typeof result.then === "function") result.then(done).catch(done);
       else done();
     } catch(e){
@@ -316,6 +358,7 @@
         autoFit = true;
         if(stage.clientWidth) fitZoom(); else zoom = 1;
         applyZoom();
+        restoreMasks(canvas.getObjects());
         lastSnap = tab.snap || capture();
         if(nameEl) nameEl.textContent = tab.name || "Photo";
         setTool("move");
@@ -331,7 +374,7 @@
         return;
       }
       try {
-        const result = canvas.loadFromJSON(JSON.parse(tab.snap.json));
+        const result = canvas.loadFromJSON(normalizeMasks(JSON.parse(tab.snap.json)));
         if(result && typeof result.then === "function") result.then(done).catch(done);
         else done();
       } catch(e){

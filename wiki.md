@@ -467,8 +467,11 @@ canvas and feeds text, brush, shape or annotation colour.
 exposes visibility, selection, lock, forward/backward, delete and double-click
 rename. Group/Ungroup use a real `fabric.Group`; Blend writes
 `globalCompositeOperation` (multiply, screen, overlay, darken, lighten); Mask
-sets a circular `clipPath` on the selected layer without flattening. All four
-survive save/reopen because they are ordinary Fabric properties. Duplicate clones
+sets a circular `clipPath` on the selected layer without flattening. Group and
+Blend survive save/reopen as ordinary Fabric properties; Mask is stored as
+plain `photoMask` data (radius/left/top) and its `clipPath` is rebuilt after
+load, because Fabric's group reviver cannot reconstruct a clipPath. Legacy
+snapshots that still carry `clipPath` are normalised the same way. Duplicate clones
 the layer; Flatten asks before baking the visible canvas into one image and
 discarding the layer stack.
 
