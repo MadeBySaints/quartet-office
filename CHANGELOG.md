@@ -1,0 +1,40 @@
+# Changelog
+
+## 3.0.0 — 2026-12-06
+
+The first public release of Quartet Office: one local-first Windows app for
+Docs, Sheets, Slides and Photos.
+
+### Highlights
+
+- Docs with find and replace, tables, images, page setup, DOCX import/export,
+  HTML/text/PDF export and safe links.
+- Sheets with 60 tested formula cases, named ranges, styled XLSX import/export,
+  freeze panes, conditional formatting, validation, merges and PDF/CSV export.
+- Slides with a deck master, per-layout overrides, tables, image placement,
+  builds, transitions, presenter view and PPTX/PDF/HTML export, plus PPTX and
+  PDF/image import.
+- Photos with tabs, saved and pinned projects, non-destructive crop/resize,
+  layers, groups, masks, blends, curves/levels, annotation/redaction and
+  Docs/Slides hand-off.
+- One window, one profile, automatic rotating backups, version history, global
+  file search, command palette and light/dark themes.
+- BYOC Discord, Slack-compatible webhook and SMTP email connectors. Credentials
+  are encrypted at rest with the OS keystore; legacy plaintext files are migrated
+  atomically.
+- In-app **Report an issue** link to the GitHub issue tracker.
+
+### Verification
+
+- 100 `node:test` tests covering ZIP/OOXML containers, DOCX/PPTX parsing, formulas,
+  migration, path containment, packaging and installer workflows.
+- Packaged headless smoke test covering the shell, every app, export containers,
+  connector migration/restart, backups, accessibility, quota handling and
+  security guards.
+- Clean-runner installer and 2.4.1-to-3.0 upgrade checks in GitHub Actions.
+
+### Known limitations
+
+Windows 10/11 x64 only. Builds are unsigned, so SmartScreen may warn. Office
+import/export is structural and not lossless; see [README.md](README.md) for
+details.

@@ -1,0 +1,74 @@
+name: Bug report
+description: Something in Quartet Office is broken or behaves unexpectedly.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing Quartet Office. Please search existing issues first,
+        and **never paste a Discord token, webhook URL, SMTP password or private
+        document contents** here.
+  - type: input
+    id: version
+    attributes:
+      label: Quartet Office version
+      description: The version is shown on the Downloads page and in the app's release notes.
+      placeholder: "3.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Build
+      options:
+        - Installer
+        - Portable
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 24H2, x64"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest sequence that shows the bug.
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Screenshot or sample file
+      description: Attach a screenshot or a minimal sample if it is safe to share publicly.
+    validations:
+      required: false
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before submitting
+      options:
+        - label: I have not included a real credential, webhook URL, SMTP password or private document.
+          required: true
+        - label: I checked the latest release and did not find an existing report.
+          required: true

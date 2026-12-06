@@ -132,12 +132,13 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 98 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, single-app packaging and installer CI
+npm test                  # node:test — 100 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, single-app packaging, release docs and installer CI
 npm start                 # the app: one window with program tabs
 npm run package           # build the portable exe (~2 min)
 npm run installer         # build the per-user NSIS installer (~3 min)
 npm run shortcuts         # copy the build to %LOCALAPPDATA%\Programs + rewrite the Desktop shortcut
 python build/make-icons.py   # redraw the icons (run before packaging if changed)
+npx electron desktop/capture-readme.js   # seed a scratch profile and capture docs/screenshots/*.png
 ```
 
 `.github/workflows/installers.yml` is the clean-runner acceptance for the

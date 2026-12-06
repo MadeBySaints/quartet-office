@@ -17,7 +17,10 @@ const FILES = [
   "desktop/asset-path.js",
   "desktop/smoke-sheets.js",
   "desktop/smoke-slides.js",
-  "package.json"
+  "package.json",
+  "README.md",
+  "LICENSE",
+  "THIRD_PARTY_NOTICES.md"
 ];
 
 /* The one app registers the three native formats as Open With entries; it never

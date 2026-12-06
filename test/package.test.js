@@ -152,6 +152,22 @@ test("the packaged smoke relaunches the connector store", () => {
   assert.match(main, /app\.quit\(\)/, "the child must flush the safeStorage key on exit");
 });
 
+test("the app reports bugs through the public issue tracker", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.match(html, /id="report-issue"[^>]*>Report an issue</);
+  const shared = fs.readFileSync(path.join(ROOT, "js", "shared.js"), "utf8");
+  assert.match(shared, /github\.com\/MadeBySaints\/quartet-office\/issues\/new/);
+  assert.match(shared, /window\.desktop\.openExternal\(ISSUE_URL\)/);
+});
+
+test("the packaged app carries its licence and public notices", () => {
+  ["README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"].forEach(file => {
+    assert.ok(FILES.indexOf(file) !== -1, file + " must be packaged");
+  });
+  assert.equal(require("../package.json").license, "MIT");
+  assert.match(fs.readFileSync(path.join(ROOT, "LICENSE"), "utf8"), /MIT License/);
+});
+
 test("the clean-runner workflow verifies the installer and marks the card", () => {
   const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "installers.yml"), "utf8");
   assert.match(workflow, /runs-on: windows-latest/);

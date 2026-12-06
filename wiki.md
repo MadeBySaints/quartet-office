@@ -648,6 +648,11 @@ hidden `BrowserWindow` with Chromium's PDF viewer, and returns PNG data URLs.
 The renderer creates a new blank-layout deck with one full-bleed image per page
 in order. `Images` imports image files the same way. The source PDF is only read.
 
+**Public issue reporting.** The rail's `Report an issue` link calls the existing
+sender-checked `quartet:open-external` IPC with the GitHub `issues/new` URL. It
+does not navigate the app window, and the URL is kept in one constant in
+`js/shared.js` so the README and release notes can point at the same tracker.
+
 ## 8. Verification recipes
 
 **Syntax and the ZIP container**

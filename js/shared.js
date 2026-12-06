@@ -1564,6 +1564,20 @@ window.App = (function(){
     input.click();
   });
 
+  /* The public issue tracker is the only support path; never navigate the app
+     window to it, and keep the URL in one place for the release docs. */
+  const ISSUE_URL = "https://github.com/MadeBySaints/quartet-office/issues/new";
+  const reportIssue = $("#report-issue");
+  if(reportIssue) reportIssue.addEventListener("click", () => {
+    if(window.desktop && window.desktop.openExternal){
+      window.desktop.openExternal(ISSUE_URL).then(result => {
+        if(!result || result.ok !== true) toast("The issue page could not be opened.");
+      }).catch(() => toast("The issue page could not be opened."));
+    } else {
+      window.open(ISSUE_URL, "_blank", "noopener");
+    }
+  });
+
   /* Automatic snapshot, a moment after launch so the window paints first. */
   setTimeout(() => { autoBackup(); }, 2500);
 

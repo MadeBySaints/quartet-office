@@ -5,6 +5,10 @@
   "private": true,
   "description": "Docs, Sheets, Slides and Photos in one offline desktop app, with a tab for each and BYOC Discord, Slack and Teams connectors.",
   "author": "Quartet Office",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/MadeBySaints/quartet-office.git" },
+  "homepage": "https://github.com/MadeBySaints/quartet-office#readme",
+  "bugs": { "url": "https://github.com/MadeBySaints/quartet-office/issues" },
   "main": "desktop/main.js",
   "scripts": {
     "start": "electron .",
