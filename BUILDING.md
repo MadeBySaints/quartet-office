@@ -60,6 +60,13 @@ handler. Your documents and settings live in `%APPDATA%\Quartet Office`, outside
 the build folder, so rebuilding or deleting the source folder does not delete
 them.
 
+## Verified source distribution
+
+The published v3.0.0 source ZIP was extracted into a fresh folder and built on a
+clean profile with no `node` or `npm` on `PATH`. `build.cmd` downloaded the
+private Node 22.23.5 ZIP, matched the pinned SHA-256 above, ran all 101 tests,
+produced both outputs, and the packaged `--smoke` run exited 0.
+
 ## Requirements
 
 - Windows 10 or Windows 11, 64-bit.
