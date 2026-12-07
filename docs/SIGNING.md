@@ -1,9 +1,11 @@
 # Signing Quartet Office for Windows
 
-**Status: unsigned.** Both the portable exe and the NSIS setup are built with
-`signExecutable: false`, so Windows SmartScreen may warn on first run. This note
-is the decision guide for changing that; no certificate or signing account is
-configured in the repository.
+**Status: unsigned and not used for the current distribution.** Quartet Office
+3.0.0 is source-only, so the project publishes no executables to sign. Builds
+made with `build.cmd` use `signExecutable: false`; Smart App Control or antivirus
+software may still warn. This note is the decision guide for a future signed
+binary release; no certificate or signing account is configured in the
+repository.
 
 SmartScreen reputation is separate from signing. A new signed publisher can
 still see warnings for days or weeks until enough clean installs accumulate.
@@ -109,8 +111,9 @@ Choose one path and provide only the non-secret setup details:
 3. **CA certificate**: the CA, product (OV/EV), publisher legal name and whether
    it uses a hardware token or cloud HSM.
 
-Until one of those exists, the honest release state is **unsigned**. Keep
-publishing `SHA256SUMS.txt` and the SmartScreen note in the README.
+Until one of those exists, the honest release state is **unsigned**. The 3.0.0
+release has no binary assets, so there is no `SHA256SUMS.txt` to publish. Keep
+the SmartScreen and source-build note in the README.
 
 ## References
 
