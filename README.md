@@ -86,14 +86,14 @@ endpoint you configure. There is no bundled key, relay or analytics service.
 ### Installer
 
 1. Open the [latest release](https://github.com/MadeBySaints/quartet-office/releases/latest).
-2. Download `Quartet Office Setup 3.0.0.exe`.
+2. Download `Quartet-Office-Setup-3.0.0.exe`.
 3. Run it and follow the per-user installer. It does not require administrator
    rights.
 4. If SmartScreen appears, choose **More info → Run anyway** after checking that
    the file came from this repository.
 
 Each release also includes `SHA256SUMS.txt`. On Windows you can verify a
-download with `certutil -hashfile "Quartet Office Setup 3.0.0.exe" SHA256` and
+download with `certutil -hashfile "Quartet-Office-Setup-3.0.0.exe" SHA256` and
 compare the result before running it.
 
 The installer creates a **Quartet Office** Start Menu entry and registers
@@ -103,7 +103,8 @@ documents are not deleted.
 
 ### Portable
 
-Download `Quartet Office.exe` from the same release if you prefer no installer.
+Download `Quartet-Office-3.0.0-Portable.exe` from the same release if you prefer
+no installer.
 The portable build and the installed build share the same profile location.
 
 ### Upgrading
