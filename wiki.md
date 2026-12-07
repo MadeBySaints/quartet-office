@@ -311,9 +311,13 @@ user's current app stays the default until they choose Quartet;
 legacy default or `UserChoice` entry only when it points at Quartet's own
 ProgID. Windows can protect `UserChoice`, so that part is best-effort. A
 document opened this way arrives on the command line, `showApp()` switches to
-the matching tab, and the app imports it (`quartet:open-associated`). Until a
-signing certificate is configured, SmartScreen shows "Windows protected your PC"
-for both the setup and the portable exe; that is expected, not a build failure.
+the matching tab, and the app imports it (`quartet:open-associated`). Release
+3.0.0 is source-only: `build.cmd` runs `build.ps1`, which bootstraps a private
+Node 22 runtime only when Node 20+ is absent, installs from the lockfile, tests,
+and builds both targets. The outputs are unsigned but, because they are compiled
+on the user's machine, normally have no Mark-of-the-Web and avoid SmartScreen's
+downloaded-file warning. Antivirus and Smart App Control can still warn; never
+promise a warning-free run.
 
 **Upgrading from 2.4.1:** the setup replaces the old Office shortcut and deletes
 the four retired program shortcuts, so one visible entry remains. When it finds

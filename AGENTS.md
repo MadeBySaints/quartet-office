@@ -132,8 +132,9 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 100 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, single-app packaging, release docs and installer CI
+npm test                  # node:test — 101 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, single-app packaging, release docs and installer CI
 npm start                 # the app: one window with program tabs
+build.cmd                 # double-click source build: Node bootstrap, npm ci, tests, portable + installer
 npm run package           # build the portable exe (~2 min)
 npm run installer         # build the per-user NSIS installer (~3 min)
 npm run shortcuts         # copy the build to %LOCALAPPDATA%\Programs + rewrite the Desktop shortcut
@@ -338,9 +339,11 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   with `2.` — a v3 install is never handed to its own uninstaller. If the box is
   cleared, uninstall the old apps **before** v3: they still own the shared
   ProgIDs and would clear v3's Open With entries.
-- **Unsigned means SmartScreen.** Until a code-signing certificate exists,
-  Windows shows "Windows protected your PC" for the setup and the portable exe;
-  the user chooses More info → Run anyway. Never claim the warning is gone.
+- **Distribution is source-only.** `build.cmd` + `build.ps1` build the portable
+  and installer locally; the release assets are not published. The outputs are
+  still unsigned, but they have no downloaded-file mark, so SmartScreen's usual
+  download warning is normally avoided. Antivirus and Smart App Control can
+  still warn; never claim every warning is gone.
 - **Page `<title>` overrides the window title**, so `js/shared.js` names the
   one window "Quartet Office" explicitly; opening a file does not rename it.
 - The exe is ~106 MB (a full Electron runtime). The installed app is ~106 MB.

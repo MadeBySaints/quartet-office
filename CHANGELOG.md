@@ -24,9 +24,16 @@ Docs, Sheets, Slides and Photos.
   atomically.
 - In-app **Report an issue** link to the GitHub issue tracker.
 
+### Distribution
+
+3.0.0 is distributed as source code. There are no prebuilt executables in the
+release. Clone or download the source, then double-click `build.cmd`; it installs
+the locked dependencies, runs the tests and builds the portable app and installer
+locally. This avoids distributing an unsigned downloaded executable.
+
 ### Verification
 
-- 100 `node:test` tests covering ZIP/OOXML containers, DOCX/PPTX parsing, formulas,
+- 101 `node:test` tests covering ZIP/OOXML containers, DOCX/PPTX parsing, formulas,
   migration, path containment, packaging and installer workflows.
 - Packaged headless smoke test covering the shell, every app, export containers,
   connector migration/restart, backups, accessibility, quota handling and

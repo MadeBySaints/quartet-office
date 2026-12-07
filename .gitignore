@@ -1,6 +1,7 @@
 # Runtime and build output
 /node_modules/
 /dist/
+/.build/
 
 # Local agent/tool state
 /.freebuff/

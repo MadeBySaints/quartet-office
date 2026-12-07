@@ -14,10 +14,13 @@ Thanks for helping with Quartet Office.
 ## Development
 
 ```bash
-npm install
+npm ci
 npm test
 npm start
 ```
+
+For a source build with both outputs, run `build.cmd` from the repository root
+(it downloads a private Node runtime if Node 20+ is not installed).
 
 To check the packaged shell, build it and run the headless smoke test:
 

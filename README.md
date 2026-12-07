@@ -7,15 +7,15 @@ local profile. There is no account, no cloud sync and no telemetry. Documents,
 workbooks, decks and photo projects stay on the machine unless you explicitly
 export or share them.
 
-[Download the latest release](https://github.com/MadeBySaints/quartet-office/releases/latest) ·
+[Build from source](BUILDING.md) ·
 [Report a bug](https://github.com/MadeBySaints/quartet-office/issues/new/choose) ·
 [MIT licensed](LICENSE)
 
-> [!NOTE]
-> The Windows builds are currently unsigned. Windows SmartScreen may show
-> **“Windows protected your PC”** the first time you run the installer or the
-> portable executable. Choose **More info → Run anyway** only if you downloaded
-> it from this repository's Releases page.
+> [!IMPORTANT]
+> Quartet Office is distributed as **source code**, not as a prebuilt download.
+> Clone or download the source, then double-click **`build.cmd`**. The script
+> installs the build dependencies, tests the app and builds both Windows outputs
+> locally. Nothing is code-signed, and no prebuilt binary is published.
 
 ## Screenshots
 
@@ -75,43 +75,60 @@ credentials you provide. The renderer never receives a token or SMTP password;
 the main process holds it and performs the request. Requests go only to the
 endpoint you configure. There is no bundled key, relay or analytics service.
 
-## Install
+## Build it yourself
 
-### Requirements
+There are **no prebuilt downloads**. The source is the distribution. Build it on
+your own Windows PC with one double-click; the detailed guide is
+[BUILDING.md](BUILDING.md).
 
-- Windows 10 or Windows 11, 64-bit
-- About 250 MB free disk space for an installed copy
-- No account and no network connection for the core apps
+### What you need
 
-### Installer
+- Windows 10 or Windows 11, 64-bit.
+- Internet access for the first build (npm packages, Electron and NSIS).
+- About 1 GB free for dependencies and output.
+- No Node.js install required: `build.cmd` uses Node 20+ if present, otherwise
+  downloads a private Node 22 runtime into `.build/` and verifies its SHA-256.
+- No Git required; no administrator rights.
 
-1. Open the [latest release](https://github.com/MadeBySaints/quartet-office/releases/latest).
-2. Download `Quartet-Office-Setup-3.0.0.exe`.
-3. Run it and follow the per-user installer. It does not require administrator
-   rights.
-4. If SmartScreen appears, choose **More info → Run anyway** after checking that
-   the file came from this repository.
+### Double-click build
 
-Each release also includes `SHA256SUMS.txt`. On Windows you can verify a
-download with `certutil -hashfile "Quartet-Office-Setup-3.0.0.exe" SHA256` and
-compare the result before running it.
+1. **Clone** the repository:
+   ```bash
+   git clone https://github.com/MadeBySaints/quartet-office.git
+   ```
+   Or use **Code → Download ZIP**, then **Extract All**. If you downloaded a ZIP
+   that Windows marks as blocked, right-click it → **Properties** → **Unblock**
+   before extracting; the build script is otherwise still a downloaded file.
+2. Open the source folder and double-click **`build.cmd`**.
+3. Wait while it installs the lockfile dependencies, runs the 101-test suite and
+   builds both outputs. The first build usually takes 5–10 minutes.
+4. The console prints the paths and offers to open the build folder.
 
-The installer creates a **Quartet Office** Start Menu entry and registers
-`.docx`, `.xlsx` and `.pptx` as optional **Open with** choices. It does not take
-over your default handler. Uninstalling keeps `%APPDATA%\Quartet Office` so your
-documents are not deleted.
+### Build outputs
 
-### Portable
+| Output | Use |
+| --- | --- |
+| `dist\office\Quartet Office.exe` | Portable app; no installer |
+| `dist\office\win-unpacked\Quartet Office.exe` | Unpacked app |
+| `dist\installers\office\Quartet Office Setup 3.0.0.exe` | Per-user installer with Start Menu and optional Open With entries |
 
-Download `Quartet-Office-3.0.0-Portable.exe` from the same release if you prefer
-no installer.
-The portable build and the installed build share the same profile location.
+The installer never takes over your default document handler and keeps
+`%APPDATA%\Quartet Office` on uninstall. The portable and installed builds share
+the same profile.
 
-### Upgrading
+### Why build from source?
 
-Install a newer setup over the old one. The installer preserves the profile and
-removes retired Start Menu/desktop shortcuts from the five-app 2.4.1 layout.
-Back up from the rail before a major upgrade if the files matter.
+A locally built executable has no Mark-of-the-Web, so it normally avoids
+SmartScreen’s downloaded-file warning. The build is still **unsigned**: Windows
+cannot verify a publisher, and antivirus or Smart App Control may still warn.
+There is no certificate to buy and no signing step.
+
+### Updating
+
+From a clone, run `git pull` and double-click `build.cmd` again. If you used a
+ZIP, extract the newer version to a new folder and build there. Your profile in
+`%APPDATA%\Quartet Office` is not touched by either the build or the source
+folder. Back it up from the rail before a major change if the files matter.
 
 ## Where your data lives
 
@@ -151,15 +168,16 @@ Quartet is deliberately a focused local desktop suite, not a replacement for
 every Microsoft Office feature:
 
 - Windows 10/11 x64 only.
-- The installers and portable executables are **unsigned**, so SmartScreen and
-  some antivirus products may warn. See [docs/SIGNING.md](docs/SIGNING.md) for
-  the free and paid signing paths and their trade-offs.
+- Builds are **unsigned**. Building locally normally avoids the downloaded-file
+  SmartScreen warning, but Windows Smart App Control and antivirus products can
+  still warn. See [docs/SIGNING.md](docs/SIGNING.md) if you ever want a
+  maintainer-signed binary instead.
 - DOCX/PPTX/XLSX import is structural, not lossless. Themes, masters, effects,
   charts, SmartArt and unsupported media may be dropped or reported.
 - XLSX export carries values, styles, merges, conditional rules and validation;
   charts are reported as not exported.
 - There is no real-time collaboration, cloud storage or automatic updater yet.
-  Check the Releases page for new versions.
+  Pull the latest source and rebuild to update.
 - “Office” in the product name is descriptive; Quartet Office is not affiliated
   with or endorsed by Microsoft.
 
@@ -169,12 +187,15 @@ Quartet is plain HTML/CSS/JS in an Electron shell. There is no build step for th
 renderer and no framework.
 
 ```bash
-npm install
+npm ci                  # install the lockfile exactly (or double-click build.cmd)
 npm start              # run the app with one window
 npm test               # node:test: ZIP/DOCX/PPTX/formula/migration/path/package tests
 npm run package        # build the portable executable in dist/office/
 npm run installer      # build the per-user NSIS setup in dist/installers/office/
 ```
+
+For a non-developer build, use [BUILDING.md](BUILDING.md) and the double-click
+`build.cmd`; it handles Node, dependencies, tests and both outputs.
 
 See [AGENTS.md](AGENTS.md) for the architecture and conventions,
 [index.md](index.md) for the file map and [wiki.md](wiki.md) for the data model,
@@ -196,7 +217,7 @@ Use the **Report an issue** link in the app's rail, or open the
 Please include:
 
 - the Quartet Office version (currently **3.0.0**),
-- Windows version and whether you used the installer or portable build,
+- Windows version and whether you used `build.cmd` or a manual build,
 - clear steps to reproduce, expected and actual behavior,
 - a screenshot or a minimal sample file when it is safe to share.
 

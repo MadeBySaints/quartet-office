@@ -168,6 +168,25 @@ test("the packaged app carries its licence and public notices", () => {
   assert.match(fs.readFileSync(path.join(ROOT, "LICENSE"), "utf8"), /MIT License/);
 });
 
+test("the source build is a double-click script with no signing step", () => {
+  const command = fs.readFileSync(path.join(ROOT, "build.cmd"), "utf8");
+  assert.match(command, /build\.ps1/);
+  assert.match(command, /ExecutionPolicy Bypass/);
+
+  const script = fs.readFileSync(path.join(ROOT, "build.ps1"), "utf8");
+  assert.match(script, /@\("ci", "--no-audit", "--no-fund"\)/);
+  assert.match(script, /@\("test"\)/);
+  assert.match(script, /@\("run", "package"\)/);
+  assert.match(script, /@\("run", "installer"\)/);
+  assert.doesNotMatch(script, /signtool/i, "the source build must not sign");
+
+  const guide = fs.readFileSync(path.join(ROOT, "BUILDING.md"), "utf8");
+  assert.match(guide, /build\.cmd/);
+  assert.match(guide, /Node\.js 20/);
+  assert.match(guide, /SmartScreen/);
+  assert.match(fs.readFileSync(path.join(ROOT, "README.md"), "utf8"), /Build it yourself/);
+});
+
 test("the clean-runner workflow verifies the installer and marks the card", () => {
   const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "installers.yml"), "utf8");
   assert.match(workflow, /runs-on: windows-latest/);

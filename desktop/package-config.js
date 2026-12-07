@@ -19,6 +19,7 @@ const FILES = [
   "desktop/smoke-slides.js",
   "package.json",
   "README.md",
+  "BUILDING.md",
   "LICENSE",
   "THIRD_PARTY_NOTICES.md"
 ];
