@@ -3,7 +3,7 @@
 How the suite works and why. Paths are in `index.md`; rules and commands in
 `AGENTS.md`.
 
-Last verified: 2026-12-06 · v3.0.0 · one window with Docs/Sheets/Slides/Photos
+Last verified: 2026-12-07 · v3.0.0 · one window with Docs/Sheets/Slides/Photos
 tabs, a navigation-guarded, sandboxed shell with
 a CSP and sender-checked IPC, undo/redo, growable sheets with merges,
 number formats, named ranges and styled XLSX import/export, DOCX import and
@@ -317,7 +317,10 @@ Node 22 runtime only when Node 20+ is absent, installs from the lockfile, tests,
 and builds both targets. The outputs are unsigned but, because they are compiled
 on the user's machine, normally have no Mark-of-the-Web and avoid SmartScreen's
 downloaded-file warning. Antivirus and Smart App Control can still warn; never
-promise a warning-free run.
+promise a warning-free run. The published v3.0.0 source ZIP was built this way
+on a clean profile with no `node` or `npm` on `PATH`: the private Node 22.23.5
+runtime matched its pinned SHA-256, all 101 tests passed and the packaged
+`--smoke` run exited 0.
 
 **Upgrading from 2.4.1:** the setup replaces the old Office shortcut and deletes
 the four retired program shortcuts, so one visible entry remains. When it finds

@@ -3,7 +3,7 @@
 Read this first in a new session. `index.md` maps every file and every place data
 lives; `wiki.md` explains how the pieces fit together and how to verify a change.
 
-Last verified: 2026-12-06 · app version 3.0.0 · one window with Docs, Sheets,
+Last verified: 2026-12-07 · app version 3.0.0 · one window with Docs, Sheets,
 Slides and Photos tabs · a hardened shell (CSP, navigation
 guard, IPC sender check), theme switching, ribbon tabs, a startup that resumes
 the last program tab (or pins Docs), command palette and global file search, Docs find & replace (options and all-document
@@ -19,7 +19,9 @@ import with themes and group transforms, PDF/image slides, the File backstage,
 undo/redo, per-file version history, automatic rotating backups, Photos (a Fabric.js photo editor with
 tabs, saved and pinned projects, non-destructive crop/resize, batch export,
 groups/masks/blends, curves/levels, annotation/redaction and Docs/Slides hand-off) and BYOC
-Discord, Slack, Teams and Email (SMTP) connectors in place.
+Discord, Slack, Teams and Email (SMTP) connectors in place. The source-only
+distribution is verified: the published v3.0.0 ZIP builds with `build.cmd` on a
+clean profile with no Node installed.
 
 ## What this is
 

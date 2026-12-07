@@ -39,6 +39,9 @@ locally. This avoids distributing an unsigned downloaded executable.
   connector migration/restart, backups, accessibility, quota handling and
   security guards.
 - Clean-runner installer and 2.4.1-to-3.0 upgrade checks in GitHub Actions.
+- The published v3.0.0 source ZIP built from a clean profile with no `node` or
+  `npm` on `PATH`: `build.cmd` downloaded the pinned private Node 22.23.5 runtime
+  (SHA-256 verified), ran all 101 tests, and the packaged smoke test exited 0.
 
 ### Known limitations
 
