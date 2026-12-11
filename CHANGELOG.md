@@ -4,6 +4,12 @@
 
 ### Added
 
+- Word 97-2003 (`.doc`, `.dot`) opens through *Open file* as editable text.
+  Paragraphs and field results are kept; table layout, pictures and fields are
+  counted and named as dropped.
+- PowerPoint 97-2003 (`.ppt`, `.pps`) opens as an editable deck. Slide order,
+  titles and body text are kept; layout and pictures are counted and named as
+  dropped.
 - The Docs, Sheets and Slides screens have an *Open file* button. One picker
   and one registry (`js/importers.js`) choose the reader: Word macro and
   template containers (`.docx`, `.docm`, `.dotx`, `.dotm`), Excel (`.xlsx`,

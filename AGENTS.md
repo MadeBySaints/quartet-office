@@ -107,6 +107,8 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | DOCX reader (headings, runs, lists, tables, pictures, safe links) | `js/docx.js` (tested by `test/docx.test.js`) |
 | Format picker and importer registry (new file types) | `js/importers.js`; format readers in `js/formats/` (tested by `test/importers.test.js`, `test/layout.test.js`) |
 | Legacy compound files (`.doc`, `.xls`, `.ppt`, `.pps`) | `js/formats/cfb.js` (tested by `test/cfb.test.js`) |
+| Word 97-2003 text import (`.doc`, `.dot`) | `js/formats/doc.js` (tested by `test/doc.test.js`) |
+| PowerPoint 97-2003 text import (`.ppt`, `.pps`) | `js/formats/ppt.js` (tested by `test/ppt.test.js`) |
 | Formula engine (ranges, names, criteria, Excel error codes) | `js/formula.js` (60 cases in `test/formula.test.js`); grid in `js/sheets.js` |
 | Legacy storage migration | `js/migrate.js` (tested by `test/migrate.test.js`) |
 | Asset protocol containment | `desktop/asset-path.js` (tested by `test/path.test.js`) |
@@ -440,6 +442,12 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   rows, fills and `gridSpan`, and explicit image extents. Word and LibreOffice
   both open it; a one-page A4 smoke document round-trips through LibreOffice at
   the same page count and 0.9 in margins.
+- **Legacy Word and PowerPoint keep text, not layout.** `.doc` reads the FIB,
+  the table stream and the piece table; `.ppt` reads the
+  `SlideListWithText` containers. Paragraphs, field results, slide order,
+  titles and body text survive. Tables, pictures, styles, layout and animation
+  are counted and named as dropped in the toast — never invented. Keep that
+  wording when the readers grow.
 - **New formats use one picker.** `#docs-open-file`, `#sheets-open-file` and
   `#slides-open-file` call `App.importers.open(app)`. `quartet:format-pick` in
   `desktop/main.js` returns the chosen file's bytes, or the named entries of a

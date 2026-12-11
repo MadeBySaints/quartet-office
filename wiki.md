@@ -617,6 +617,16 @@ XLSX and PPTX readers, so macro and template containers open the same way.
 `test/fixtures/` holds real samples and `test/layout.test.js` checks the parts
 a user would notice.
 
+**The 97-2003 formats give back text, not layout.** `.doc`/`.dot` is a compound
+file: `js/formats/doc.js` reads the FIB, the piece table (CLX) and its text
+pieces, strips field instructions but keeps their results, and turns `\r` into
+paragraphs. Tables, pictures, styles and sections are counted, not guessed.
+`.ppt`/`.pps` reads the `PowerPoint Document` record tree, groups text with the
+`SlideListWithText` containers in slide order, and separates title from body
+with `TextHeaderAtom`. Layout, themes, pictures and animation are counted as
+dropped. `test/fixtures/sample.doc` and `sample.ppt` are real compound files,
+built by `test/fixtures/build-legacy-word.js`.
+
 **DOCX is written and read locally.** `docxParts()` assembles the OOXML parts and
 `docxBlob()` returns the bytes; the writer emits A4 page setup and margins, a
 header/footer part, real numbering for lists, table borders/fills/header row/
