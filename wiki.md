@@ -617,6 +617,15 @@ XLSX and PPTX readers, so macro and template containers open the same way.
 `test/fixtures/` holds real samples and `test/layout.test.js` checks the parts
 a user would notice.
 
+**OpenDocument is read, not converted.** `js/formats/odf.js` parses
+`content.xml` and `styles.xml` into the same shapes the DOCX, XLSX and PPTX
+readers use. Docs keeps headings, runs, lists, tables, links and pictures;
+Sheets keeps values, repeated rows and columns, merges, widths, cell styles
+and formulas (`of:=SUM([.B2:.B3])` becomes `=SUM(B2:B3)`); Slides keeps page
+order, title and body text, notes, picture geometry and simple tables. The
+shell already expanded the package, so a reader never touches a path.
+Unsupported objects are counted and named in the toast, never guessed.
+
 **DOCX is written and read locally.** `docxParts()` assembles the OOXML parts and
 `docxBlob()` returns the bytes; the writer emits A4 page setup and margins, a
 header/footer part, real numbering for lists, table borders/fills/header row/

@@ -9,6 +9,10 @@
   template containers (`.docx`, `.docm`, `.dotx`, `.dotm`), Excel (`.xlsx`,
   `.xlsm`, `.xltx`), PowerPoint (`.pptx`, `.pptm`, `.potx`, `.ppsx`), plain
   text, HTML and CSV/TSV. A new format plugs into the same dialog.
+- OpenDocument files open as editable content: `.odt`/`.ott` in Docs,
+  `.ods`/`.ots` in Sheets and `.odp`/`.otp` in Slides. Text runs, lists,
+  tables, pictures, formulas, merges, notes and slide order are kept;
+  unsupported objects are counted and named in the toast.
 - `test/fixtures/` holds a real DOCX, XLSX, PPTX, CSV, text, HTML and Markdown
   sample. `test/layout.test.js` checks that headings, bold runs, tables,
   pictures, frozen panes, merges, slide titles and CSV quotes survive the trip.
