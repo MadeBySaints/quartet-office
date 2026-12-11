@@ -14,7 +14,8 @@ validation, measured 400 × 60 painting, XLSX import/export with freeze panes,
 conditional rules, merges and validation (charts reported as skipped), DOCX
 import and faithful DOCX/PPTX/PDF export, Docs safe links/image budget/table
 tools/find options, per-layout deck master, slide tables, presenter view,
-PPTX timing/theme import and PDF/image slides, per-file version history, global
+PPTX timing/theme import and editable PDF text/picture import with a page-image
+fallback, per-file version history, global
 file search, Photos with
 tabs/saved projects/annotation, and BYOC connectors (Discord, Slack, Teams,
 Email over SMTP).
@@ -35,7 +36,8 @@ Quartet Office/
 ├─ docs/screenshots/          Seeded live screenshots used by README.md
 ├─ docs/SIGNING.md            Windows signing options, current prices and the unsigned-release runbook
 ├─ js/                        Renderer (no build step, loaded in order by index.html)
-├─ test/*.test.js             node:test suites: 103 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, single-app packaging, source build, release docs, installer and Linux CI
+├─ test/*.test.js             node:test suites: 220 tests — ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formulas, migration, paths, single-app packaging, source build, format picker, layout fixtures, release docs, installer and Linux CI
+├─ test/fixtures/             Real sample DOCX, XLSX, PPTX, PDF, CSV, text, HTML, Markdown, ODF, RTF, EPUB and legacy Office files plus their generators
 ├─ .github/workflows/checks.yml  CI: syntax, tests, portable artifact
 ├─ .github/workflows/installers.yml  CI: the installer on a clean runner; marks the installer card
 ├─ .github/workflows/linux.yml  CI: the Linux AppImage on a clean Ubuntu runner
@@ -66,6 +68,21 @@ and precede any import/export.
 | File | Exposes | Responsibility |
 | --- | --- | --- |
 | `js/theme-boot.js` | — | Pre-paint theme bootstrap: reads `quartet.theme` and sets `data-theme`/`data-theme-pref` before the stylesheet paints |
+| `js/formats/odf.js` | `App.odf` | Dependency-free OpenDocument reader: `readText` (ODT/OTT → editable HTML), `readSheet` (ODS/OTS → workbook tabs, including formula translation, repeats and merges), `readDeck` (ODP/OTP → slides with notes, pictures and tables); DOM-free and tested by `test/odf.test.js` |
+| `js/formats/doc.js` | `App.formats.doc` | Word 97-2003 (`.doc`, `.dot`) reader: FIB, table stream, CLX piece table, cp1252/UTF-16 pieces, paragraphs, field results; counts dropped tables, pictures and fields |
+| `js/formats/ppt.js` | `App.formats.ppt` | PowerPoint 97-2003 (`.ppt`, `.pps`) reader: record tree, Slide records and `SlideListWithText` order, title/body text atoms; counts dropped shapes and pictures |
+| `js/formats/cfb.js` | `App.formats.cfb` | Compound File Binary reader for legacy `.doc`, `.xls`, `.ppt` and `.pps`: FAT, mini stream and directory; `parse(bytes).stream(name)`; DOM-free and tested by `test/cfb.test.js` |
+| `js/formats/xls.js` | `App.formats` | BIFF8 `.xls` reader: sheet names, values, cached formula results, merges, bold/italic/underline and date formats; charts, colours and pictures are counted as left behind |
+| `js/formats/xlsb.js` | `App.formats` | Excel binary `.xlsb` reader: sheet names, shared strings and the common cell records; styles, dates, charts and pictures are left behind |
+| `js/formats/dbf.js` | `App.formats` | dBase III/IV `.dbf` reader: field names become the first row; memos, indexes and formatting are skipped |
+| `js/formats/wk1.js` | `App.formats` | Lotus 1-2-3 `.wk1` reader: numbers, labels and cached formula results |
+| `js/formats/slk.js` | `App.formats` | SYLK `.slk` reader: quoted strings and cell values |
+| `js/formats/legacy-sheets.js` | `App.formats.legacySheets` | Shared 400 × 60 workbook creation for the legacy spreadsheet readers |
+| `js/formats/pdf.js` | `App.pdfEdit` | Dependency-free PDF reader: xref tables/streams, page tree, Flate content, ToUnicode/WinAnsi fonts, image XObjects, painted paths as SVG; turns pages into editable slide title/body plus placed pictures, refuses encrypted files; tested by `test/pdf.test.js` |
+| `js/importers.js` | `App.importers` | One picker and registry for non-native formats: extension → reader, bytes or ZIP entries from `quartet:format-pick`, shared XML/media/CSV helpers. Built-in readers: Word macro/template containers, Excel, PowerPoint, plain text, HTML and CSV/TSV. New readers register themselves from `js/formats/` |
+| `js/formats/markdown.js` | `App.formats.markdown` | Markdown → Docs HTML and Docs HTML → Markdown: headings, emphasis, code, lists, quotes, tables, safe links and data images; DOM-free and tested by `test/markdown.test.js` |
+| `js/formats/rtf.js` | `App.formats.rtf` | RTF → Docs HTML: paragraphs, bold/italic/underline, Windows-1252, bullets, numbered items and simple tables; skips fonts, colours, pictures and fields; tested by `test/rtf.test.js` |
+| `js/formats/epub.js` | `App.formats.epub` | EPUB → Docs: container → OPF, spine order, chapter titles, XHTML bodies and manifest pictures as data URLs under the Docs image budget; refuses DRM; tested by `test/epub.test.js` |
 | `js/shared.js` | `window.App` | `$`/`$$`, toast/flash/debounce/escapeHtml/relTime, `store` (`quartet.` prefix), `Files` (index + CRUD + `.quartet.json` bundles), legacy migration, modals (`ui.modal/ask/confirm/pick`), backup & restore, `goTo` and the rail tab strip (`paintTabs`, roving tabindex, Ctrl+Tab), startup landing (`lastApp`/`startApp`), `onOpenApp`, `onOpenFile`, theme engine (`App.theme`), ribbon tabs (`App.ribbonTab`), command palette (`App.palette`), File backstage (`App.backstage`), search across every file (`App.search`), per-file version history (`App.versions`), PDF export (`App.pdf`), undo/redo stacks (`App.history`), automatic backups (`App.backup`) |
 | `js/migrate.js` | `App.Migration` | Pure legacy migration (`lite.doc/sheet/deck` → file index); loaded before `shared.js` and tested by `node --test` |
 | `js/formula.js` | `App.Formula` | Sheets formula engine: cell/sheet references, named ranges, criteria functions, range aggregates; DOM-free and tested by `node --test` |
@@ -75,9 +92,9 @@ and precede any import/export.
 | `js/home.js` | `App.Home` | Shared file-browser grid (cards, rename, duplicate, delete, empty state) used by Docs/Sheets/Slides |
 | `js/charts.js` | `App.Charts` | SVG chart rendering (column/bar/line/pie) from a spec, `dataUrl()` for embedding |
 | `js/bridge.js` | `App.Bridge` | Sheet range → Doc/Slides, chart → Doc/Slides, share/open a file; always inserts in place in the current tab |
-| `js/docs.js` | `App.apps.docs` | Document editor: contenteditable title/body, ribbon commands, H1–H3, safe links, image insert with a 1600 px/650 KB fit and 3 MB document budget, table insert plus a row/column/merge/split/header/width toolbar with snapshot undo, page setup (margins, header/footer, page numbers), find & replace (match case, whole word, this/all documents, jump to hit), import (.txt/.md/.html and `.docx`), export (`.docx`, `.doc`, PDF, `.html`, `.txt`), print, word count, autosave |
+| `js/docs.js` | `App.apps.docs` | Document editor: contenteditable title/body, ribbon commands, H1–H3, safe links, image insert with a 1600 px/650 KB fit and 3 MB document budget, table insert plus a row/column/merge/split/header/width toolbar with snapshot undo, page setup (margins, header/footer, page numbers), find & replace (match case, whole word, this/all documents, jump to hit), import (.txt/.md/.html, `.docx`, `.odt`, `.rtf` and `.epub`), export (`.docx`, `.md`, PDF, `.html`, `.txt`), print, word count, autosave |
 | `js/sheets.js` | `App.apps.sheets` | Growable grid (`rows`/`cols`, insert/delete row or column with reference shifting), merges (row/col span), fills, borders, number/date formats, named ranges, column widths and row heights, range selection, formula engine (SUM/MEDIAN/PRODUCT/POWER/… plus COUNTIF/SUMIF/AVERAGEIF and text helpers), cross-sheet refs and `$` absolutes, sort selection, freeze top row/first column, conditional formatting, per-range data validation (list/number/date/text with a dropdown and edit-time enforcement), tabs, charts per tab (column/stacked/bar/line/area/pie), CSV and XLSX import/export (import keeps bold/italic/alignment/fill/number formats, merges, widths, frozen panes and cellIs/containsText rules and reports skipped charts; export writes styles, merges, rules and data validation), PDF, snapshot undo for every write, `rangeTable()` / `listCharts()` / `chartSvg()` / `importEntries()` for the bridge and smoke, measured 400 × 60 open/edit |
-| `js/slides.js` | `App.apps.slides` | Deck editor: slides, thumbnails, notes, accents, per-slide layouts, deck themes, deck master plus per-layout overrides (background/ink/title face/type scale, readable auto-ink), rich text (bold/italic/underline/size/colour/bullets), free-placed images with drag/resize, editable slide tables, slide numbers, slide and per-element builds, fade/slide transitions, presenter window, apply-layout-to-all, sorter, chart slides, PDF/image deck import, `.pptx` import, snapshot undo, PPTX/PDF/self-contained HTML export |
+| `js/slides.js` | `App.apps.slides` | Deck editor: slides, thumbnails, notes, accents, per-slide layouts, deck themes, deck master plus per-layout overrides (background/ink/title face/type scale, readable auto-ink), rich text (bold/italic/underline/size/colour/bullets), free-placed images with drag/resize, editable slide tables, slide numbers, slide and per-element builds, fade/slide transitions, presenter window, apply-layout-to-all, sorter, chart slides, editable PDF text/picture import with a page-image fallback, `.pptx` import, snapshot undo, PPTX/PDF/self-contained HTML export |
 | `js/connectors.js` | `App.Connectors` | Connectors view: BYOC Discord (bot token or channel webhook), a Slack/Microsoft Teams/generic HTTPS webhook (Adaptive Card for Teams) and an SMTP mail account with a send form; save/test/forget, server and channel pickers, message send; talks only to `window.desktop.connectors` / `.hooks` / `.mail` |
 | `js/presenter.js` | — | Presenter-window renderer: mirrors slide state, builds, notes and timer over `BroadcastChannel`, sends next/prev/end to the audience |
 | `js/photos.js` | `App.apps.photos` | Photo editor on Fabric.js: one tab per photo with its own undo scope, project autosave through the shell, crop with aspect ratios/guides, tone stack (brightness/contrast/saturation/hue/temperature/vibrance/sharpen/blur) plus auto-enhance, preset thumbnails, before/after compare, text, shapes, arrows/step badges/redaction, brush, eyedropper, layers (visibility/lock/rename/duplicate/flatten), rotate/flip/straighten, pan and zoom-to-cursor, PNG/JPEG export at 1×/2×/original, clipboard and Docs/Slides hand-off |
@@ -89,7 +106,7 @@ and precede any import/export.
 | `desktop/asset-path.js` | `serveAsset(root, url)` / `resolveAsset(root, pathname)`: the one containment check and file responder behind `quartet://`, shared with `npm test` and `--smoke` |
 | `desktop/smoke-sheets.js` | Self-contained renderer probe for the Sheets cards (frozen/rule/chart import, undo/redo for widths/heights/sort/freeze/rules/names, validation and export XML); stringified and run by `desktop/main.js --smoke` |
 | `desktop/smoke-slides.js` | Self-contained renderer probe for the Slides cards (layout overrides, tables, PPTX timing/table XML, themed grouped import); the presenter and PDF probes live in `desktop/main.js` |
-| `desktop/main.js` | Window host. `quartet://` privileged protocol serving the project root, MIME table, per-app `BrowserWindow`s with icon and title, menu (Ctrl+0..4), `quartet:open-app` / `quartet:open-file` IPC, command-line document opening (`quartet:open-associated` for `.docx`/`.xlsx`/`.pptx`), packaged identity from `resources/quartet-app.json`, shared `userData`, single-instance lock + `second-instance` forwarding, automatic-backup IPC (`quartet:backup-save/list/read`), photo-project IPC (`quartet:photo-save/list/read/remove/prune/pin`, ten unpinned plus pinned in `<userData>\photos`), connector IPC (`quartet:connector-*`, `quartet:discord-*`; secret in the OS-encrypted `<userData>\connectors.json` envelope), document import IPC (`quartet:xlsx-pick`, `quartet:pptx-pick`, `quartet:pdf-import`), presenter IPC (`quartet:presenter-open/close`), mail IPC (`quartet:mail-*`, a `net`/`tls` SMTP client), `--smoke` harness and the `--smoke-connectors-restart` two-launch check |
+| `desktop/main.js` | Window host. `quartet://` privileged protocol serving the project root, MIME table, per-app `BrowserWindow`s with icon and title, menu (Ctrl+0..4), `quartet:open-app` / `quartet:open-file` IPC, command-line document opening (`quartet:open-associated` for `.docx`/`.xlsx`/`.pptx`), packaged identity from `resources/quartet-app.json`, shared `userData`, single-instance lock + `second-instance` forwarding, automatic-backup IPC (`quartet:backup-save/list/read`), photo-project IPC (`quartet:photo-save/list/read/remove/prune/pin`, ten unpinned plus pinned in `<userData>\photos`), connector IPC (`quartet:connector-*`, `quartet:discord-*`; secret in the OS-encrypted `<userData>\connectors.json` envelope), document import IPC (`quartet:xlsx-pick`, `quartet:pptx-pick`, `quartet:pdf-import`, `quartet:format-pick`), presenter IPC (`quartet:presenter-open/close`), mail IPC (`quartet:mail-*`, a `net`/`tls` SMTP client), `--smoke` harness and the `--smoke-connectors-restart` two-launch check |
 | `desktop/preload.js` | `contextBridge` → `window.desktop = { isDesktop, platform, openApp(app, fileId), onOpenFile(cb), onOpenAssociated(cb), backups, photos, connectors, hooks, mail, presenter, pdf, xlsx, pptx, versions }` — no Node beyond these |
 | `desktop/package-config.js` | One `APP` / `FILES` / `ASSOCIATIONS` manifest shared by every target, so the portable, installer and Linux builds cannot drift |
 | `desktop/capture-readme.js` | Development-only screenshot run: seeds a scratch profile with a document, workbook, deck and photo, then captures `docs/screenshots/*.png` through the real renderer |
@@ -197,9 +214,9 @@ Backups contain `{ app: "quartet-office", version: 2, files: [{ meta, data }] }`
 
 | App | Format | Button |
 | --- | --- | --- |
-| Docs | `.docx` (OOXML with page setup, header/footer, numbering, table styles and images), `.doc` (Word-compatible HTML), PDF, `.html`, `.txt`, print; `.docx` import | ribbon right side / Import Word |
+| Docs | `.docx` (OOXML with page setup, header/footer, numbering, table styles and images), `.md`, PDF, `.html`, `.txt`, print; `.docx`, `.rtf`, `.md` and `.epub` import | ribbon right side / Import Word, Open file |
 | Sheets | `.xlsx` (all tabs, with fonts/fills/borders/alignment/number formats/date serials), CSV of the active tab, PDF; chart `.svg` | `XLSX`, `CSV`, `PDF`, chart strip |
-| Slides | `.pptx` (OOXML, with the deck master, tables, transitions and builds), PDF, self-contained `.html` deck (keyboard-navigable); `.pptx` import; PDF/images as slides | `PPTX`, `PDF`, `Download`, `Import PPTX`, `PDF pages`, `Images` |
+| Slides | `.pptx` (OOXML, with the deck master, tables, transitions and builds), PDF, self-contained `.html` deck (keyboard-navigable); `.pptx` import; editable PDF text/pictures (page-image fallback); images as slides | `PPTX`, `PDF`, `Download`, `Import PPTX`, `PDF pages`, `Images` |
 | Photos | `.png` (transparency) or `.jpg` (quality slider) at 1×, 2× or the original photo's resolution; canvas is flattened; metadata stripped; also clipboard and Docs/Slides | `Export`, `Copy image`, `To Docs`, `To Slides` |
 
 ## Find it fast
@@ -242,7 +259,8 @@ Backups contain `{ app: "quartet-office", version: 2, files: [{ meta, data }] }`
 | Deck master, per-layout overrides, element builds | `js/slides.js` (`masterValues`, `masterValuesFor`, `applyMaster`, `buildTargets`, `renderBuilds`); markup `#master-panel`, `#build-list` |
 | Slide tables | `js/slides.js` (`renderTables`, `tablePrint`); `js/pptx.js` (`tableFrame`) |
 | Presenter view | `presenter.html`, `js/presenter.js`, `desktop/main.js` (`openPresenter`) |
-| PDF/image slides | `js/slides.js` (`imageDeck`), `desktop/main.js` (`quartet:pdf-import`) |
+| PDF text/pictures | `js/formats/pdf.js` (`App.pdfEdit`, `read`, `deckFrom`); button `#slide-import-pdf` in `js/slides.js` |
+| PDF page-image fallback | `js/slides.js` (`imageDeck`), `desktop/main.js` (`quartet:pdf-import`) |
 | Named ranges | `js/sheets.js` (`book.names`, `openNames`) |
 | Styled XLSX export | `js/sheets.js` (`styleRegistry`, `sheetXml`, `xlsxBlob`) |
 | Email connector, SMTP client | `js/connectors.js` (`mail*`); `desktop/main.js` (`quartet:mail-*`, `smtpSession`) |

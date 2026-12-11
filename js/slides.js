@@ -985,7 +985,9 @@
     return meta;
   }
 
-  $("#slide-import-pdf").addEventListener("click", () => {
+  /* PDF import tries the editable reader first. A scanned or unreadable page
+     still goes through Chromium's renderer and becomes a full-page picture. */
+  function pdfImageFallback(){
     const api = window.desktop && window.desktop.pdf && window.desktop.pdf.importPages;
     if(!api){ toast("PDF import needs the Quartet desktop app."); return; }
     toast("Rendering PDF pages…");
@@ -999,6 +1001,16 @@
       toast("Imported " + res.pages.length + (res.pages.length === 1 ? " PDF page" : " PDF pages") +
         (res.pageCount > res.pages.length ? " (first " + res.pages.length + " of " + res.pageCount + ")" : ""));
     }).catch(() => toast("Could not render that PDF."));
+  }
+
+  $("#slide-import-pdf").addEventListener("click", () => {
+    if(App.pdfEdit && typeof App.pdfEdit.pickAndImport === "function"){
+      App.pdfEdit.pickAndImport().then(res => {
+        if(res && res.fallback) pdfImageFallback();
+      }).catch(() => pdfImageFallback());
+      return;
+    }
+    pdfImageFallback();
   });
 
   $("#slide-import-images").addEventListener("click", () => {
@@ -1525,6 +1537,7 @@
     commit(){ save(); },
     images(){ return deck && deck.slides[index] ? (deck.slides[index].images || []).length : 0; },
     tables(){ return deck && deck.slides[index] ? (deck.slides[index].tables || []).length : 0; },
+    importPptxResponse,
     present(){ if(fileId) showPresent(); },
     stopPresent(){ closePresent(); },
     buildPptx(){

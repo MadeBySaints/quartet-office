@@ -9,7 +9,8 @@ a CSP and sender-checked IPC, undo/redo, growable sheets with merges,
 number formats, named ranges and styled XLSX import/export, DOCX import and
 DOCX/PPTX/PDF export, Docs safe links/image budget/table tools/find options,
 PPTX import with themes/layouts/group transforms, a per-layout deck master,
-editable slide tables, a presenter window, PDF/image slides, per-element builds
+editable slide tables, a presenter window, editable PDF text and picture import
+with a page-image fallback, per-element builds
 and PPTX timing, per-file version history, search across every file, the
 Fabric.js Photos editor with tabs, saved projects and annotation, and BYOC
 connectors (Discord, Slack/Teams/generic webhooks and SMTP email) in place.
@@ -606,6 +607,52 @@ inside a table and offers row/column add/delete, merge/split, header toggle and
 width; it keeps its own 20-step HTML snapshot undo so a table edit does not rely
 on the browser's contenteditable undo.
 
+**One picker opens the other formats.** The *Open file* buttons call
+`App.importers.open(app)`. `quartet:format-pick` reads the chosen file in the
+main process and returns bytes, or a ZIP's named entries; the registry in
+`js/importers.js` finds a reader by extension (a module in `js/formats/` adds
+its own). The shell caps a pick at 120 MB, an expanded archive at 256 MB and
+5000 parts. Only the XML parts and supported pictures a reader asks for cross
+the bridge. The Word, Excel and PowerPoint adapters use the existing DOCX,
+XLSX and PPTX readers, so macro and template containers open the same way.
+`test/fixtures/` holds real samples and `test/layout.test.js` checks the parts
+a user would notice. Docs also reads RTF, Markdown and EPUB through the same
+picker. RTF keeps paragraphs, emphasis, lists and simple tables; a font table,
+picture or field is dropped. EPUB follows the spine and turns manifest pictures
+into data URLs under the Docs image budget; DRM is refused. Markdown is read and
+written both ways. The old "Word-compatible page (.doc)" export was HTML with a
+wrong extension and is gone: Word export is `.docx`, and Markdown is the plain
+text interchange.
+
+**OpenDocument is read, not converted.** `js/formats/odf.js` parses
+`content.xml` and `styles.xml` into the same shapes the DOCX, XLSX and PPTX
+readers use. Docs keeps headings, runs, lists, tables, links and pictures;
+Sheets keeps values, repeated rows and columns, merges, widths, cell styles
+and formulas (`of:=SUM([.B2:.B3])` becomes `=SUM(B2:B3)`); Slides keeps page
+order, title and body text, notes, picture geometry and simple tables. The
+shell already expanded the package, so a reader never touches a path.
+Unsupported objects are counted and named in the toast, never guessed.
+
+**Legacy spreadsheets are read, not converted.** `.xls` is a BIFF8 stream in a
+Compound File (`js/formats/cfb.js`); `js/formats/xls.js` keeps sheet names,
+values, cached formula results, merges, basic fonts and date formats. `.xlsb`
+is a ZIP of binary parts and `js/formats/xlsb.js` keeps sheet names, shared
+strings and the common cell records. `.dbf`, `.wk1` and `.slk` have their own
+small readers. All five share `js/formats/legacy-sheets.js`, which cuts a
+workbook to the 400 × 60 grid and creates it through `App.files.create`. The
+import summary always names what was left behind (charts, pictures, colours,
+.xlsb styles and dates); nothing is invented to look complete.
+
+**The 97-2003 formats give back text, not layout.** `.doc`/`.dot` is a compound
+file: `js/formats/doc.js` reads the FIB, the piece table (CLX) and its text
+pieces, strips field instructions but keeps their results, and turns `\r` into
+paragraphs. Tables, pictures, styles and sections are counted, not guessed.
+`.ppt`/`.pps` reads the `PowerPoint Document` record tree, groups text with the
+`SlideListWithText` containers in slide order, and separates title from body
+with `TextHeaderAtom`. Layout, themes, pictures and animation are counted as
+dropped. `test/fixtures/sample.doc` and `sample.ppt` are real compound files,
+built by `test/fixtures/build-legacy-word.js`.
+
 **DOCX is written and read locally.** `docxParts()` assembles the OOXML parts and
 `docxBlob()` returns the bytes; the writer emits A4 page setup and margins, a
 header/footer part, real numbering for lists, table borders/fills/header row/
@@ -666,11 +713,19 @@ windows share `BroadcastChannel("quartet-present")`: the audience posts
 the presenter posts `next`, `prev`, `end` or `presenter-closed`. Closing either
 window ends the show; the presenter never writes the deck.
 
-**PDF and image slides.** `PDF pages` calls `quartet:pdf-import`; the shell
-reads the chosen PDF, parses its page count/MediaBox, captures each page from a
-hidden `BrowserWindow` with Chromium's PDF viewer, and returns PNG data URLs.
-The renderer creates a new blank-layout deck with one full-bleed image per page
-in order. `Images` imports image files the same way. The source PDF is only read.
+**PDF text, pictures and page images.** `PDF pages` first opens a PDF through
+`App.importers` and `js/formats/pdf.js`. The reader expands an xref table or
+stream, the page tree, Flate content streams, fonts (ToUnicode CMap, otherwise
+WinAnsi) and image XObjects. Text runs become the slide title and body, which
+stay editable; pictures keep their page geometry; painted paths become one SVG
+layer behind the text. An encrypted PDF is refused. A scanned page has no text,
+so its picture is the slide; if the file cannot be read at all, the button falls
+back to `quartet:pdf-import`, which captures each page from a hidden
+`BrowserWindow` with Chromium's PDF viewer into a full-bleed PNG. `Images`
+imports image files the same way. The source PDF is only read. Limits: complex
+fonts fall back to WinAnsi, forms and annotations are not separate objects,
+inline images are skipped, and a two-column page reads in line order rather
+than column order.
 
 **Public issue reporting.** The rail's `Report an issue` link calls the existing
 sender-checked `quartet:open-external` IPC with the GitHub `issues/new` URL. It
@@ -721,7 +776,8 @@ skipped chart; `SMOKE_SLIDES` with `titleBg:"#123456"`, `contentBg:"#ffffff"`,
 `tableXml:true`, `titleBgXml:true`, `xmlErrors:0`, `importImages:3`,
 `importPos.x≈12`; `SMOKE_PRESENTER` with `before.title:"Opening"`,
 `before.next:"Closing"`, `before.notes:"Speaker note one"`,
-`after.title:"Closing"`, `audience.slides:1`; `SMOKE_PDF` with `pages:5`,
+`after.title:"Closing"`, `audience.slides:1`; `SMOKE_PDF` with `pages:5`, `editable:true`
+(or `fullBleed:true` when the fallback ran), `fallbackPages:5` and `fallbackPngs:true`,
 `fullBleed:true`, `blank:true`, `pngs:true`; `SMOKE_PERF` with `cells:24000`,
 `openMs<300`, `typeMs<50` and `lastRow:"Row 400"`; `SMOKE_DOCS` with
 `linkSanitized:true`,

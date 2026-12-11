@@ -813,7 +813,7 @@ window.App = (function(){
   const BACKSTAGE = {
     docs: {
       label: "Docs", kind: "doc", nameId: "doc-name", newId: "docs-new", importId: "docs-import",
-      exports: [["doc-export-docx", "Word document (.docx)"], ["doc-export-doc", "Word-compatible page (.doc)"],
+      exports: [["doc-export-docx", "Word document (.docx)"], ["doc-export-md", "Markdown (.md)"],
                 ["doc-export-pdf", "PDF (.pdf)"], ["doc-export-html", "Web page (.html)"],
                 ["doc-export-txt", "Plain text (.txt)"]],
       print: "doc-print"

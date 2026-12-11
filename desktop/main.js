@@ -1636,7 +1636,9 @@ async function runSmoke(win){
   console.log("SMOKE_PRESENTER " + JSON.stringify(presenter));
 
   /* PDF import: print a five-page fixture, point the picker at it, then let
-     the renderer's PDF-pages button turn it into five image slides. */
+     the renderer's PDF-pages button try the editable reader. A scan or an
+     unreadable file must still fall back to Chromium's page images, so the
+     probe accepts either result and checks the image path separately. */
   let pdfImport = null;
   if(slideCards && slideCards.deckId){
     let printWin = null;
@@ -1676,13 +1678,30 @@ async function runSmoke(win){
         return {
           pages: slides.length,
           name: (App.Files.meta(id) || {}).name || "",
-          fullBleed: slides.every(function(s){ return s.images && s.images.length === 1 &&
+          text: slides.filter(function(s){ return String(s.title || "").trim() || String(s.body || "").trim(); }).length,
+          fullBleed: slides.length > 0 && slides.every(function(s){ return s.images && s.images.length === 1 &&
             s.images[0].x === 0 && s.images[0].y === 0 && s.images[0].w === 100 && s.images[0].h === 100; }),
-          blank: slides.every(function(s){ return s.layout === "blank"; }),
-          pngs: slides.every(function(s){ return /^data:image\\/png;base64,/.test(s.images[0].src); })
+          blank: slides.length > 0 && slides.every(function(s){ return s.layout === "blank"; }),
+          pngs: slides.length > 0 && slides.every(function(s){ return s.images && s.images[0] &&
+            String(s.images[0].src).indexOf("data:image/png;base64,") === 0; })
         };
       })()`);
-      pdfImport = info;
+      const fallback = await win.webContents.executeJavaScript(`(function(){
+        return window.desktop.pdf.importPages().then(function(res){
+          var pages = res && res.pages ? res.pages : [];
+          return {
+            pages: pages.length,
+            pngs: pages.length > 0 && pages.every(function(src){
+              return String(src).indexOf("data:image/png;base64,") === 0;
+            })
+          };
+        });
+      })()`);
+      pdfImport = Object.assign(info, {
+        editable: info.text > 0,
+        fallbackPages: fallback.pages,
+        fallbackPngs: fallback.pngs
+      });
     } catch(e){
       console.log("SMOKE_PDF_FAIL " + (e && e.stack ? e.stack : e));
     } finally {
@@ -1742,8 +1761,10 @@ async function runSmoke(win){
     presenter.after.title === "Closing" && presenter.after.notes === "Speaker note two" &&
     presenter.audience.title === "Closing" && presenter.audience.slides === 1 &&
     presenter.audience.on === true &&
-    !!pdfImport && pdfImport.pages === 5 && pdfImport.fullBleed === true &&
-    pdfImport.blank === true && pdfImport.pngs === true &&
+    !!pdfImport && pdfImport.pages === 5 &&
+    ((pdfImport.fullBleed === true && pdfImport.blank === true && pdfImport.pngs === true) ||
+      pdfImport.editable === true) &&
+    pdfImport.fallbackPages === 5 && pdfImport.fallbackPngs === true &&
     !!growth && growth.before === 480 && growth.after === 900 &&
     growth.undone === "1" && growth.redone === "42" &&
     growth.goneAfterRemove === 0 && growth.backAfterUndo === 1 &&
@@ -2061,7 +2082,9 @@ if(!app.requestSingleInstanceLock()){
     /* .xlsx is a ZIP of XML. The renderer has no inflate, so the shell opens the
        file the user picked, expands it in memory and returns only the XML parts.
        No path or buffer crosses the bridge. */
-    function zipEntries(buf){
+    function zipEntries(buf, maxTotal){
+      const limit = maxTotal || 256 * 1024 * 1024;
+      let total = 0;
       let eocd = -1;
       const floor = Math.max(0, buf.length - 66000);
       for(let i = buf.length - 22; i >= floor; i--){
@@ -2086,8 +2109,20 @@ if(!app.requestSingleInstanceLock()){
         if(compressed <= 64 * 1024 * 1024 && start + compressed <= buf.length){
           const raw = buf.subarray(start, start + compressed);
           try {
-            out[name] = method === 8 ? zlib.inflateRawSync(raw) : Buffer.from(raw);
-          } catch(e){ /* skip an entry we cannot expand */ }
+            const room = limit - total;
+            if(room <= 0) throw new Error("archive expands past the limit");
+            /* Bound each inflate, so a small archive cannot allocate gigabytes
+               before the total is checked. */
+            const data = method === 8
+              ? zlib.inflateRawSync(raw, { maxOutputLength: room })
+              : Buffer.from(raw);
+            if(data.length > room) throw new Error("archive expands past the limit");
+            total += data.length;
+            out[name] = data;
+          } catch(e){
+            if(/past the limit/i.test(String(e && e.message))) throw e;
+            /* skip an entry we cannot expand */
+          }
         }
         at += 46 + nameLen + extraLen + commentLen;
       }
@@ -2319,6 +2354,51 @@ if(!app.requestSingleInstanceLock()){
         : await dialog.showOpenDialog(openOptions);
       if(picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
       return readDocxFile(picked.filePaths[0]);
+    });
+
+    /* --------------------------------------------------- any format */
+    /* New document formats share one picker. The shell only reads and expands
+       the chosen file: a ZIP comes back as named entries, anything else as
+       bytes. The parser lives in the renderer (js/importers.js and its format
+       modules), so the main process never grows a format or a converter. */
+    onCall("quartet:format-pick", async (event, payload) => {
+      const owner = BrowserWindow.fromWebContents(event.sender);
+      const asked = payload && typeof payload === "object" ? payload : {};
+      const extensions = (Array.isArray(asked.extensions) ? asked.extensions : [])
+        .map(ext => String(ext || "").toLowerCase().replace(/^\./, ""))
+        .filter(ext => /^[a-z0-9]{1,10}$/.test(ext))
+        .slice(0, 80);
+      const openOptions = {
+        title: String(asked.title || "Open a file").slice(0, 80),
+        properties: ["openFile"],
+        filters: extensions.length
+          ? [{ name: "Supported files", extensions }, { name: "All files", extensions: ["*"] }]
+          : [{ name: "All files", extensions: ["*"] }]
+      };
+      const picked = owner
+        ? await dialog.showOpenDialog(owner, openOptions)
+        : await dialog.showOpenDialog(openOptions);
+      if(picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
+      const file = picked.filePaths[0];
+      try {
+        const stat = await fs.promises.stat(file);
+        if(stat.size > 120 * 1024 * 1024) return { ok: false, error: "That file is larger than 120 MB." };
+        const buf = await fs.promises.readFile(file);
+        const ext = path.extname(file).replace(/^\./, "").toLowerCase();
+        const zip = buf.length > 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 3 && buf[3] === 4;
+        if(!zip) return { ok: true, name: path.basename(file), ext, zip: false, bytes: buf };
+        const entries = zipEntries(buf, 256 * 1024 * 1024);
+        const names = Object.keys(entries);
+        if(names.length > 5000) return { ok: false, error: "That archive has too many parts." };
+        let total = 0;
+        names.forEach(name => { total += entries[name].length; });
+        if(total > 256 * 1024 * 1024) return { ok: false, error: "That archive is too large to open." };
+        return { ok: true, name: path.basename(file), ext, zip: true, entries };
+      } catch(e){
+        return { ok: false, error: /past the limit/i.test(String(e && e.message))
+          ? "That archive is too large to open."
+          : "That file could not be read." };
+      }
     });
 
     /* --------------------------------------------------- version history */

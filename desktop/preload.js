@@ -93,6 +93,12 @@ contextBridge.exposeInMainWorld("desktop", {
   docx: {
     pick(){ return ipcRenderer.invoke("quartet:docx-pick"); }
   },
+  /* Every other format goes through one picker: the shell returns the file's
+     bytes, or a ZIP container's named entries, and js/importers.js picks the
+     reader. No path or file handle crosses the bridge. */
+  formats: {
+    pick(options){ return ipcRenderer.invoke("quartet:format-pick", options || {}); }
+  },
   /* Per-file snapshots on disk, newest ten. */
   versions: {
     save(id, data){ return ipcRenderer.invoke("quartet:version-save", { id: String(id || ""), data }); },

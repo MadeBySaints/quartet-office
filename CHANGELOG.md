@@ -1,5 +1,52 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Word 97-2003 (`.doc`, `.dot`) opens through *Open file* as editable text.
+  Paragraphs and field results are kept; table layout, pictures and fields are
+  counted and named as dropped.
+- PowerPoint 97-2003 (`.ppt`, `.pps`) opens as an editable deck. Slide order,
+  titles and body text are kept; layout and pictures are counted and named as
+  dropped.
+- The Docs, Sheets and Slides screens have an *Open file* button. One picker
+  and one registry (`js/importers.js`) choose the reader: Word macro and
+  template containers (`.docx`, `.docm`, `.dotx`, `.dotm`), Excel (`.xlsx`,
+  `.xlsm`, `.xltx`), PowerPoint (`.pptx`, `.pptm`, `.potx`, `.ppsx`), plain
+  text, HTML and CSV/TSV. A new format plugs into the same dialog.
+- OpenDocument files open as editable content: `.odt`/`.ott` in Docs,
+  `.ods`/`.ots` in Sheets and `.odp`/`.otp` in Slides. Text runs, lists,
+  tables, pictures, formulas, merges, notes and slide order are kept;
+  unsupported objects are counted and named in the toast.
+- Docs opens RTF, Markdown and EPUB through the same *Open file* picker. RTF
+  keeps paragraphs, bold/italic/underline, bullets, numbered items and simple
+  tables; EPUB follows the reading order and brings chapter pictures in under
+  the Docs image budget; a DRM-locked book is refused.
+- Docs exports Markdown (`.md`) and reads it back, so headings, emphasis, code,
+  lists, quotes, tables and links survive the round trip.
+- Sheets opens Excel 97-2003 (`.xls`), Excel binary (`.xlsb`), dBase
+  (`.dbf`), Lotus 1-2-3 (`.wk1`) and SYLK (`.slk`) workbooks. Values, sheet
+  names, merges, simple styles and dates are kept where the format carries
+  them; the import summary names what was not kept.
+- Slides can import a PDF as editable text. A dependency-free reader expands
+  the cross-reference table or stream, the page tree, Flate content streams and
+  fonts (ToUnicode or WinAnsi), then puts the text in the slide title and body,
+  pictures in free-placed layers and painted paths in one vector layer. Text
+  flows into the slide body, so the original line positions are not rebuilt as
+  free text boxes; forms, annotations and clipping are not imported. Encrypted
+  PDFs are refused; scanned or unreadable pages still fall back to page images.
+- `test/fixtures/` holds a real DOCX, XLSX, PPTX, PDF, CSV, text, HTML,
+  Markdown, ODF, RTF and EPUB sample, plus legacy Office samples.
+  `test/layout.test.js` checks that headings, bold runs, tables, pictures,
+  frozen panes, merges, slide titles and CSV quotes survive the trip.
+
+### Removed
+
+- The "Word-compatible page (.doc)" export. It wrote HTML with a `.doc`
+  extension, not a Word document. Word export is the genuine `.docx`; use
+  Markdown for plain interchange.
+
 ## 3.1.0 — 2026-12-11
 
 ### Added
