@@ -552,8 +552,8 @@ guarantee for every GPU.
 `:root[data-theme="dark"]` — define every surface, line, text and accent colour.
 The resolved theme lives on `<html data-theme>`, the stored choice on
 `data-theme-pref` (`light | dark | system`, key `quartet.theme`). `applyTheme()`
-resolves `system` through `prefers-color-scheme`, re-resolves when Windows
-changes, and syncs every theme-switch control. Both the sync and the delegated
+resolves `system` through `prefers-color-scheme`, re-resolves when the system
+colour scheme changes, and syncs every theme-switch control. Both the sync and the delegated
 click handler query `button[data-theme-pref]` rather than the bare attribute,
 because `<html>` carries `data-theme-pref` too — a bare selector would make
 every click in the window count as a theme change. `js/theme-boot.js`, loaded
@@ -891,6 +891,7 @@ node -e "console.log(require('@electron/asar').listPackage('dist/office/win-unpa
 | A formula shows `#DIV/0!` or `#VALUE!` | `#DIV/0!` means a division by zero or an empty denominator; `#VALUE!` means the expression is malformed or a function produced a non-number (for example `=1+`). `#NAME?` is an unknown function or undefined name; `#NUM!` is a non-finite result without a division. Fix the formula; the cell shows the code exactly as Excel would. |
 | A validated cell accepted a pasted value | Validation runs when the cell editor or formula bar commits, not on paste. Paste first, then edit the cell to trigger the rule; the XLSX export still carries the rule. |
 | The list dropdown is missing | Select a single cell inside the rule's rectangle. A range selection hides it; the dropdown is the small control at the cell's right edge. Rules are per sheet and survive reopen. |
+| The theme control mentions Windows on Linux | The copy is "Match the system theme" and "Following the system theme"; the setting itself uses `prefers-color-scheme` on every platform. If a Linux desktop does not report a colour scheme, the app resolves to light. |
 | Window flashes light then turns dark | `js/theme-boot.js` must load before the stylesheet and read `quartet.theme` (JSON, so the value is `"dark"`, quotes included). |
 | A link replaces the app, or a blank window appears | The window must stay on `quartet://app/`. Check the `will-navigate`/`will-redirect` guard and `setWindowOpenHandler` in `desktop/main.js`; both hand http(s) to `shell.openExternal`. A packaged smoke run never opens a browser. |
 | A new inline handler or script does nothing | The page CSP is `script-src 'self'`: no inline `<script>` and no `on*=` attribute runs. Put the code in a `js/` file and bind it with `addEventListener`. |

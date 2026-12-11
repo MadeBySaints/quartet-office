@@ -770,7 +770,7 @@ window.App = (function(){
     const p = THEMES.indexOf(pref) === -1 ? "system" : pref;
     store.set("theme", p);
     applyTheme(p);
-    toast(p === "system" ? "Following the Windows theme" : (p === "dark" ? "Dark theme" : "Light theme"));
+    toast(p === "system" ? "Following the system theme" : (p === "dark" ? "Dark theme" : "Light theme"));
     return p;
   }
 
@@ -1188,7 +1188,7 @@ window.App = (function(){
       { label: "Always start on Docs", hint: "Startup", run: () => setStartPreference("docs") },
       { label: "Use the light theme", hint: "Theme", run: () => setTheme("light") },
       { label: "Use the dark theme", hint: "Theme", run: () => setTheme("dark") },
-      { label: "Follow the Windows theme", hint: "Theme", run: () => setTheme("system") }
+      { label: "Follow the system theme", hint: "Theme", run: () => setTheme("system") }
     ];
     APPS.forEach(app => items.unshift({ label: "Open " + APP_LABELS[app], hint: "App", run: go(app) }));
     items.unshift({ label: "Open Connectors", hint: "App", run: () => goTo("connect") });

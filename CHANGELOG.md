@@ -41,6 +41,11 @@
   `test/layout.test.js` checks that headings, bold runs, tables, pictures,
   frozen panes, merges, slide titles and CSV quotes survive the trip.
 
+### Fixed
+
+- The theme control says "Match the system theme" and "Following the system
+  theme". On Linux it no longer says it follows a Windows setting.
+
 ### Removed
 
 - The "Word-compatible page (.doc)" export. It wrote HTML with a `.doc`
