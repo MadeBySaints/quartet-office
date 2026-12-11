@@ -126,12 +126,38 @@
     return out;
   }
 
-  function textInSlide(bytes, start, end){
-    const lines = [];
+  /* Current producers (LibreOffice, PowerPoint 2003+) put the text in the
+     Slide container's own shape tree, not only in a SlideListWithText index.
+     Each TextHeaderAtom names the role of the atom after it, so title and body
+     stay apart. */
+  function slideTexts(bytes, start, end){
+    const title = [];
+    const body = [];
+    let role = 1;
     eachRecord(bytes, start, end, (type, instance, ver, at, length) => {
-      if(type === TEXT_CHARS || type === TEXT_BYTES) lines.push(textOfAtom(type, bytes, at, length));
+      if(type === TEXT_HEADER){ role = instance; return; }
+      if(type !== TEXT_CHARS && type !== TEXT_BYTES) return;
+      const lines = cleanLines(textOfAtom(type, bytes, at, length));
+      /* A producer may put the whole outline in one text atom whose header
+         says "title". The first line is the title; the rest is body text. */
+      if(role === 0){
+        if(!title.length && lines.length){
+          title.push(lines[0]);
+          if(lines.length > 1) body.push.apply(body, lines.slice(1));
+        } else {
+          body.push.apply(body, lines);
+        }
+      } else if(role === 1){
+        body.push.apply(body, lines);
+      }
     });
-    return cleanLines(lines.join(" "));
+    if(!title.length && body.length) title.push(body.shift());
+    return { title, body };
+  }
+
+  function textInSlide(bytes, start, end){
+    const parts = slideTexts(bytes, start, end);
+    return parts.title.concat(parts.body);
   }
 
   function readPpt(entries){
@@ -140,26 +166,31 @@
 
     const slides = [];
     const counts = { shapes: 0, pictures: 0 };
+    const slideRecords = [];
     eachRecord(stream, 0, stream.length, (type, instance, ver, at, length) => {
       if(type >= 0xF000 && type <= 0xF5FF) counts.shapes++;
       if(type >= 0xF018 && type <= 0xF117) counts.pictures++;
-      if(type === SLIDE_LIST && instance === 0 && ver === 0xF){
-        readSlideList(stream, at, at + length).forEach(slide => slides.push(slide));
+      if(type === SLIDE && ver === 0xF){
+        const parts = slideTexts(stream, at, at + length);
+        if(parts.title.length || parts.body.length) slideRecords.push(parts);
       }
     });
 
-    if(!slides.length){
+    /* Prefer the Slide records: that is where LibreOffice and PowerPoint 2003
+       write the text. Older files use the SlideListWithText index. */
+    if(slideRecords.length){
+      slideRecords.forEach(parts => {
+        slides.push({
+          title: parts.title.join(" "),
+          titleHtml: parts.title.map(esc).join("<br>"),
+          body: parts.body.join("\n"),
+          bodyHtml: parts.body.map(esc).join("<br>")
+        });
+      });
+    } else {
       eachRecord(stream, 0, stream.length, (type, instance, ver, at, length) => {
-        if(type === SLIDE && ver === 0xF){
-          const lines = textInSlide(stream, at, at + length);
-          if(lines.length){
-            slides.push({
-              title: lines[0],
-              titleHtml: esc(lines[0]),
-              body: lines.slice(1).join("\n"),
-              bodyHtml: lines.slice(1).map(esc).join("<br>")
-            });
-          }
+        if(type === SLIDE_LIST && instance === 0 && ver === 0xF){
+          readSlideList(stream, at, at + length).forEach(slide => slides.push(slide));
         }
       });
     }

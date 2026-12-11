@@ -103,3 +103,12 @@ test("readContainer splits a compound file into named streams", () => {
   assert.ok(entries.WordDocument);
   assert.ok(entries["0Table"]);
 });
+
+/* LibreOffice wrote real.doc from the same HTML page. */
+test("a LibreOffice-written .doc keeps its paragraphs and text", () => {
+  const parsed = Doc.read(streamsOf("real.doc"));
+  assert.match(parsed.html, /Quarterly Report/);
+  assert.match(parsed.html, /Revenue grew 12%/);
+  assert.match(parsed.html, /Alpha/);
+  assert.ok(parsed.characters > 30);
+});

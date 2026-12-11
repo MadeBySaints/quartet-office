@@ -87,3 +87,14 @@ test("readContainer splits a compound file into named streams", () => {
   const entries = Ppt.readContainer(new Uint8Array(fs.readFileSync(path.join(__dirname, "fixtures", "sample.ppt"))));
   assert.ok(entries["PowerPoint Document"]);
 });
+
+/* LibreOffice wrote real.ppt from the PPTX fixture. It stores the text in
+   Slide records, not only in SlideListWithText, which the first reader missed. */
+test("a LibreOffice-written .ppt keeps its slide order and title/body split", () => {
+  const parsed = Ppt.read(streamsOf("real.ppt"));
+  assert.equal(parsed.slides.length, 2);
+  assert.equal(parsed.slides[0].title, "Quarterly Report");
+  assert.equal(parsed.slides[0].body, "Revenue grew 12%");
+  assert.equal(parsed.slides[1].title, "Next steps");
+  assert.match(parsed.slides[1].body, /^Ship the Linux build/);
+});
