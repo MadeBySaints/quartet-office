@@ -35,8 +35,8 @@ Quartet Office/
 ├─ docs/screenshots/          Seeded live screenshots used by README.md
 ├─ docs/SIGNING.md            Windows signing options, current prices and the unsigned-release runbook
 ├─ js/                        Renderer (no build step, loaded in order by index.html)
-├─ test/*.test.js             node:test suites: 153 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, single-app packaging, source build, format picker, layout fixtures, release docs, installer and Linux CI
-├─ test/fixtures/             Real sample DOCX, XLSX, PPTX, CSV, text, HTML, Markdown, ODF, RTF, EPUB and legacy workbook files plus their generators
+├─ test/*.test.js             node:test suites: 193 tests — ZIP, DOCX, PPTX, ODF, RTF, EPUB, legacy formats, 60 formulas, migration, paths, single-app packaging, source build, format picker, layout fixtures, release docs, installer and Linux CI
+├─ test/fixtures/             Real sample DOCX, XLSX, PPTX, CSV, text, HTML, Markdown, ODF, RTF, EPUB and legacy Office files plus their generators
 ├─ .github/workflows/checks.yml  CI: syntax, tests, portable artifact
 ├─ .github/workflows/installers.yml  CI: the installer on a clean runner; marks the installer card
 ├─ .github/workflows/linux.yml  CI: the Linux AppImage on a clean Ubuntu runner
@@ -68,6 +68,8 @@ and precede any import/export.
 | --- | --- | --- |
 | `js/theme-boot.js` | — | Pre-paint theme bootstrap: reads `quartet.theme` and sets `data-theme`/`data-theme-pref` before the stylesheet paints |
 | `js/formats/odf.js` | `App.odf` | Dependency-free OpenDocument reader: `readText` (ODT/OTT → editable HTML), `readSheet` (ODS/OTS → workbook tabs, including formula translation, repeats and merges), `readDeck` (ODP/OTP → slides with notes, pictures and tables); DOM-free and tested by `test/odf.test.js` |
+| `js/formats/doc.js` | `App.formats.doc` | Word 97-2003 (`.doc`, `.dot`) reader: FIB, table stream, CLX piece table, cp1252/UTF-16 pieces, paragraphs, field results; counts dropped tables, pictures and fields |
+| `js/formats/ppt.js` | `App.formats.ppt` | PowerPoint 97-2003 (`.ppt`, `.pps`) reader: record tree, Slide records and `SlideListWithText` order, title/body text atoms; counts dropped shapes and pictures |
 | `js/formats/cfb.js` | `App.formats.cfb` | Compound File Binary reader for legacy `.doc`, `.xls`, `.ppt` and `.pps`: FAT, mini stream and directory; `parse(bytes).stream(name)`; DOM-free and tested by `test/cfb.test.js` |
 | `js/formats/xls.js` | `App.formats` | BIFF8 `.xls` reader: sheet names, values, cached formula results, merges, bold/italic/underline and date formats; charts, colours and pictures are counted as left behind |
 | `js/formats/xlsb.js` | `App.formats` | Excel binary `.xlsb` reader: sheet names, shared strings and the common cell records; styles, dates, charts and pictures are left behind |

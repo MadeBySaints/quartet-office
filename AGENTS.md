@@ -110,6 +110,8 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | Legacy compound files (`.doc`, `.xls`, `.ppt`, `.pps`) | `js/formats/cfb.js` (tested by `test/cfb.test.js`) |
 | OpenDocument import (`.odt`/`.ott`, `.ods`/`.ots`, `.odp`/`.otp`) | `js/formats/odf.js` (tested by `test/odf.test.js`) |
 | Legacy spreadsheets (`.xls`, `.xlsb`, `.dbf`, `.wk1`, `.slk`) | `js/formats/xls.js`, `xlsb.js`, `dbf.js`, `wk1.js`, `slk.js`; shared creation in `legacy-sheets.js` |
+| Word 97-2003 text import (`.doc`, `.dot`) | `js/formats/doc.js` (tested by `test/doc.test.js`) |
+| PowerPoint 97-2003 text import (`.ppt`, `.pps`) | `js/formats/ppt.js` (tested by `test/ppt.test.js`) |
 | Formula engine (ranges, names, criteria, Excel error codes) | `js/formula.js` (60 cases in `test/formula.test.js`); grid in `js/sheets.js` |
 | Legacy storage migration | `js/migrate.js` (tested by `test/migrate.test.js`) |
 | Asset protocol containment | `desktop/asset-path.js` (tested by `test/path.test.js`) |
@@ -448,6 +450,12 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   export is gone: the Word button writes real OOXML `.docx`, and the plain
   interchange format is Markdown (`.md`). Do not add an HTML download that
   claims to be a Word document.
+- **Legacy Word and PowerPoint keep text, not layout.** `.doc` reads the FIB,
+  the table stream and the piece table; `.ppt` reads the Slide records (and the
+  older `SlideListWithText` index). Paragraphs, field results, slide order,
+  titles and body text survive. Tables, pictures, styles, layout and animation
+  are counted and named as dropped in the toast — never invented. Keep that
+  wording when the readers grow.
 - **New formats use one picker.** `#docs-open-file`, `#sheets-open-file` and
   `#slides-open-file` call `App.importers.open(app)`. `quartet:format-pick` in
   `desktop/main.js` returns the chosen file's bytes, or the named entries of a
