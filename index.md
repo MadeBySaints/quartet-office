@@ -36,7 +36,7 @@ Quartet Office/
 ├─ docs/SIGNING.md            Windows signing options, current prices and the unsigned-release runbook
 ├─ js/                        Renderer (no build step, loaded in order by index.html)
 ├─ test/*.test.js             node:test suites: 153 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, single-app packaging, source build, format picker, layout fixtures, release docs, installer and Linux CI
-├─ test/fixtures/             Real sample DOCX, XLSX, PPTX, CSV, text, HTML, Markdown, RTF and EPUB files plus their generators
+├─ test/fixtures/             Real sample DOCX, XLSX, PPTX, CSV, text, HTML, Markdown, ODF, RTF, EPUB and legacy workbook files plus their generators
 ├─ .github/workflows/checks.yml  CI: syntax, tests, portable artifact
 ├─ .github/workflows/installers.yml  CI: the installer on a clean runner; marks the installer card
 ├─ .github/workflows/linux.yml  CI: the Linux AppImage on a clean Ubuntu runner
@@ -69,6 +69,12 @@ and precede any import/export.
 | `js/theme-boot.js` | — | Pre-paint theme bootstrap: reads `quartet.theme` and sets `data-theme`/`data-theme-pref` before the stylesheet paints |
 | `js/formats/odf.js` | `App.odf` | Dependency-free OpenDocument reader: `readText` (ODT/OTT → editable HTML), `readSheet` (ODS/OTS → workbook tabs, including formula translation, repeats and merges), `readDeck` (ODP/OTP → slides with notes, pictures and tables); DOM-free and tested by `test/odf.test.js` |
 | `js/formats/cfb.js` | `App.formats.cfb` | Compound File Binary reader for legacy `.doc`, `.xls`, `.ppt` and `.pps`: FAT, mini stream and directory; `parse(bytes).stream(name)`; DOM-free and tested by `test/cfb.test.js` |
+| `js/formats/xls.js` | `App.formats` | BIFF8 `.xls` reader: sheet names, values, cached formula results, merges, bold/italic/underline and date formats; charts, colours and pictures are counted as left behind |
+| `js/formats/xlsb.js` | `App.formats` | Excel binary `.xlsb` reader: sheet names, shared strings and the common cell records; styles, dates, charts and pictures are left behind |
+| `js/formats/dbf.js` | `App.formats` | dBase III/IV `.dbf` reader: field names become the first row; memos, indexes and formatting are skipped |
+| `js/formats/wk1.js` | `App.formats` | Lotus 1-2-3 `.wk1` reader: numbers, labels and cached formula results |
+| `js/formats/slk.js` | `App.formats` | SYLK `.slk` reader: quoted strings and cell values |
+| `js/formats/legacy-sheets.js` | `App.formats.legacySheets` | Shared 400 × 60 workbook creation for the legacy spreadsheet readers |
 | `js/importers.js` | `App.importers` | One picker and registry for non-native formats: extension → reader, bytes or ZIP entries from `quartet:format-pick`, shared XML/media/CSV helpers. Built-in readers: Word macro/template containers, Excel, PowerPoint, plain text, HTML and CSV/TSV. New readers register themselves from `js/formats/` |
 | `js/formats/markdown.js` | `App.formats.markdown` | Markdown → Docs HTML and Docs HTML → Markdown: headings, emphasis, code, lists, quotes, tables, safe links and data images; DOM-free and tested by `test/markdown.test.js` |
 | `js/formats/rtf.js` | `App.formats.rtf` | RTF → Docs HTML: paragraphs, bold/italic/underline, Windows-1252, bullets, numbered items and simple tables; skips fonts, colours, pictures and fields; tested by `test/rtf.test.js` |

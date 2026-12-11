@@ -109,6 +109,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | RTF, Markdown and EPUB text documents | `js/formats/rtf.js`, `js/formats/markdown.js`, `js/formats/epub.js` (tested by `test/rtf.test.js`, `test/markdown.test.js`, `test/epub.test.js`) |
 | Legacy compound files (`.doc`, `.xls`, `.ppt`, `.pps`) | `js/formats/cfb.js` (tested by `test/cfb.test.js`) |
 | OpenDocument import (`.odt`/`.ott`, `.ods`/`.ots`, `.odp`/`.otp`) | `js/formats/odf.js` (tested by `test/odf.test.js`) |
+| Legacy spreadsheets (`.xls`, `.xlsb`, `.dbf`, `.wk1`, `.slk`) | `js/formats/xls.js`, `xlsb.js`, `dbf.js`, `wk1.js`, `slk.js`; shared creation in `legacy-sheets.js` |
 | Formula engine (ranges, names, criteria, Excel error codes) | `js/formula.js` (60 cases in `test/formula.test.js`); grid in `js/sheets.js` |
 | Legacy storage migration | `js/migrate.js` (tested by `test/migrate.test.js`) |
 | Asset protocol containment | `desktop/asset-path.js` (tested by `test/path.test.js`) |

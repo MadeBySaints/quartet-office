@@ -19,10 +19,14 @@
   the Docs image budget; a DRM-locked book is refused.
 - Docs exports Markdown (`.md`) and reads it back, so headings, emphasis, code,
   lists, quotes, tables and links survive the round trip.
+- Sheets opens Excel 97-2003 (`.xls`), Excel binary (`.xlsb`), dBase
+  (`.dbf`), Lotus 1-2-3 (`.wk1`) and SYLK (`.slk`) workbooks. Values, sheet
+  names, merges, simple styles and dates are kept where the format carries
+  them; the import summary names what was not kept.
 - `test/fixtures/` holds a real DOCX, XLSX, PPTX, CSV, text, HTML, Markdown,
-  ODF, RTF and EPUB sample. `test/layout.test.js` checks that headings, bold
-  runs, tables, pictures, frozen panes, merges, slide titles and CSV quotes
-  survive the trip.
+  ODF, RTF and EPUB sample, plus legacy workbook samples. `test/layout.test.js`
+  checks that headings, bold runs, tables, pictures, frozen panes, merges,
+  slide titles and CSV quotes survive the trip.
 
 ### Removed
 

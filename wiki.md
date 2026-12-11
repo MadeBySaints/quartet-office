@@ -632,6 +632,16 @@ order, title and body text, notes, picture geometry and simple tables. The
 shell already expanded the package, so a reader never touches a path.
 Unsupported objects are counted and named in the toast, never guessed.
 
+**Legacy spreadsheets are read, not converted.** `.xls` is a BIFF8 stream in a
+Compound File (`js/formats/cfb.js`); `js/formats/xls.js` keeps sheet names,
+values, cached formula results, merges, basic fonts and date formats. `.xlsb`
+is a ZIP of binary parts and `js/formats/xlsb.js` keeps sheet names, shared
+strings and the common cell records. `.dbf`, `.wk1` and `.slk` have their own
+small readers. All five share `js/formats/legacy-sheets.js`, which cuts a
+workbook to the 400 × 60 grid and creates it through `App.files.create`. The
+import summary always names what was left behind (charts, pictures, colours,
+.xlsb styles and dates); nothing is invented to look complete.
+
 **DOCX is written and read locally.** `docxParts()` assembles the OOXML parts and
 `docxBlob()` returns the bytes; the writer emits A4 page setup and margins, a
 header/footer part, real numbering for lists, table borders/fills/header row/
