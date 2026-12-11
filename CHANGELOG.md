@@ -12,6 +12,10 @@
 - `test/fixtures/` holds a real DOCX, XLSX, PPTX, CSV, text, HTML and Markdown
   sample. `test/layout.test.js` checks that headings, bold runs, tables,
   pictures, frozen panes, merges, slide titles and CSV quotes survive the trip.
+- Sheets opens Excel 97-2003 (`.xls`), Excel binary (`.xlsb`), dBase
+  (`.dbf`), Lotus 1-2-3 (`.wk1`) and SYLK (`.slk`) workbooks. Values, sheet
+  names, merges, simple styles and dates are kept where the format carries
+  them; the import summary names what was not kept.
 
 ## 3.1.0 — 2026-12-11
 

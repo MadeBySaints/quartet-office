@@ -35,7 +35,7 @@ Quartet Office/
 ├─ docs/screenshots/          Seeded live screenshots used by README.md
 ├─ docs/SIGNING.md            Windows signing options, current prices and the unsigned-release runbook
 ├─ js/                        Renderer (no build step, loaded in order by index.html)
-├─ test/*.test.js             node:test suites: 127 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, single-app packaging, source build, format picker, layout fixtures, release docs, installer and Linux CI
+├─ test/*.test.js             node:test suites: 153 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, single-app packaging, source build, format picker, layout fixtures, release docs, installer and Linux CI
 ├─ test/fixtures/             Real sample DOCX, XLSX, PPTX, CSV, text, HTML and Markdown files plus their generator
 ├─ .github/workflows/checks.yml  CI: syntax, tests, portable artifact
 ├─ .github/workflows/installers.yml  CI: the installer on a clean runner; marks the installer card
@@ -68,6 +68,12 @@ and precede any import/export.
 | --- | --- | --- |
 | `js/theme-boot.js` | — | Pre-paint theme bootstrap: reads `quartet.theme` and sets `data-theme`/`data-theme-pref` before the stylesheet paints |
 | `js/formats/cfb.js` | `App.formats.cfb` | Compound File Binary reader for legacy `.doc`, `.xls`, `.ppt` and `.pps`: FAT, mini stream and directory; `parse(bytes).stream(name)`; DOM-free and tested by `test/cfb.test.js` |
+| `js/formats/xls.js` | `App.formats` | BIFF8 `.xls` reader: sheet names, values, cached formula results, merges, bold/italic/underline and date formats; charts, colours and pictures are counted as left behind |
+| `js/formats/xlsb.js` | `App.formats` | Excel binary `.xlsb` reader: sheet names, shared strings and the common cell records; styles, dates, charts and pictures are left behind |
+| `js/formats/dbf.js` | `App.formats` | dBase III/IV `.dbf` reader: field names become the first row; memos, indexes and formatting are skipped |
+| `js/formats/wk1.js` | `App.formats` | Lotus 1-2-3 `.wk1` reader: numbers, labels and cached formula results |
+| `js/formats/slk.js` | `App.formats` | SYLK `.slk` reader: quoted strings and cell values |
+| `js/formats/legacy-sheets.js` | `App.formats.legacySheets` | Shared 400 × 60 workbook creation for the legacy spreadsheet readers |
 | `js/importers.js` | `App.importers` | One picker and registry for non-native formats: extension → reader, bytes or ZIP entries from `quartet:format-pick`, shared XML/media/CSV helpers. Built-in readers: Word macro/template containers, Excel, PowerPoint, plain text, HTML and CSV/TSV. New readers register themselves from `js/formats/` |
 | `js/shared.js` | `window.App` | `$`/`$$`, toast/flash/debounce/escapeHtml/relTime, `store` (`quartet.` prefix), `Files` (index + CRUD + `.quartet.json` bundles), legacy migration, modals (`ui.modal/ask/confirm/pick`), backup & restore, `goTo` and the rail tab strip (`paintTabs`, roving tabindex, Ctrl+Tab), startup landing (`lastApp`/`startApp`), `onOpenApp`, `onOpenFile`, theme engine (`App.theme`), ribbon tabs (`App.ribbonTab`), command palette (`App.palette`), File backstage (`App.backstage`), search across every file (`App.search`), per-file version history (`App.versions`), PDF export (`App.pdf`), undo/redo stacks (`App.history`), automatic backups (`App.backup`) |
 | `js/migrate.js` | `App.Migration` | Pure legacy migration (`lite.doc/sheet/deck` → file index); loaded before `shared.js` and tested by `node --test` |
