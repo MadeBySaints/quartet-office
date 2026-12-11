@@ -15,7 +15,9 @@
 - Slides can import a PDF as editable text. A dependency-free reader expands
   the cross-reference table or stream, the page tree, Flate content streams and
   fonts (ToUnicode or WinAnsi), then puts the text in the slide title and body,
-  pictures in free-placed layers and painted paths in one vector layer. Encrypted
+  pictures in free-placed layers and painted paths in one vector layer. Text
+  flows into the slide body, so the original line positions are not rebuilt as
+  free text boxes; forms, annotations and clipping are not imported. Encrypted
   PDFs are refused; scanned or unreadable pages still fall back to page images.
 
 ## 3.1.0 — 2026-12-11

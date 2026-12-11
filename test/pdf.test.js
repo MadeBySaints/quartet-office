@@ -135,3 +135,23 @@ test("registers PDF with the one format picker", () => {
   delete require.cache[require.resolve("../js/formats/pdf.js")];
   global.window = previous;
 });
+
+/* LibreOffice wrote real.pdf from a small HTML page. Its text uses TJ arrays,
+   which the first parser revision dropped; this is the regression guard. */
+test("a LibreOffice-written PDF keeps its text runs and positions", async () => {
+  const bytes = new Uint8Array(fs.readFileSync(path.join(__dirname, "fixtures", "real.pdf")));
+  const result = await Pdf.read(bytes, options);
+  assert.equal(result.pageCount, 1);
+  assert.ok(result.textBlocks >= 7, "every paragraph and table row is a text block");
+  const lines = result.pages[0].lines;
+  assert.equal(lines[0].text, "Quarterly Report");
+  assert.equal(Math.round(lines[0].size), 24);
+  assert.ok(lines.some(line => line.text === "Revenue grew 12% this quarter."));
+  assert.ok(lines.some(line => line.text === "Item Total"));
+  assert.ok(lines.some(line => line.text === "Alpha 7"));
+  assert.ok(lines[0].y < 10 && lines[0].x > 5, "the title keeps its page position");
+  const deck = Pdf.deckFrom(result, "Real");
+  assert.equal(deck.slides[0].title, "Quarterly Report");
+  assert.match(deck.slides[0].body, /Revenue grew 12%/);
+  assert.match(deck.slides[0].body, /Alpha 7/);
+});

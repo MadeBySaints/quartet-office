@@ -11,7 +11,9 @@
   const MAX_RUNS = 6000;
   const MAX_PATHS = 1200;
   const MAX_TEXT = 40000;
-  const MAX_MEDIA = 40 * 1024 * 1024;
+  /* Slides live in the same ~5 MB localStorage file store as Docs, so a
+     picture-heavy PDF must not import more than it can save. */
+  const MAX_MEDIA = 3 * 1024 * 1024;
 
   /* ------------------------------------------------------------ bytes */
 
@@ -216,8 +218,14 @@
       }
       return { value: out, i };
     }
-    if(ch === "(") return readLiteral(text, i);
-    if(ch === "<") return readHex(text, i);
+    if(ch === "("){
+      const literal = readLiteral(text, i);
+      return { value: { bytes: literal.bytes }, i: literal.i };
+    }
+    if(ch === "<"){
+      const hex = readHex(text, i);
+      return { value: { bytes: hex.bytes }, i: hex.i };
+    }
     if(ch === "/"){
       const name = readName(text, i);
       return { value: { name: name.name }, i: name.i };
