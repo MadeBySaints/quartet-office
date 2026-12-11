@@ -134,7 +134,7 @@ writing the credential in plain text.
 | `dist\office\win-unpacked\Quartet Office.exe` | Unpacked app |
 | `dist\installers\office\Quartet Office Setup 3.1.0.exe` | Per-user installer with Start Menu and optional Open With entries |
 
-| `dist/linux/quartet-office-3.1.0-x64.AppImage` | Linux source build; no installer |
+| `dist/linux/quartet-office-3.1.0-x86_64.AppImage` | Linux source build; no installer |
 | `dist/linux/linux-unpacked/quartet-office` | Unpacked Linux app (console output works here) |
 
 The installer never takes over your default document handler and keeps

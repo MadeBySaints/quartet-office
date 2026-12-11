@@ -47,7 +47,7 @@ Run the AppImage directly, or use the unpacked binary when you want console
 output:
 
 ```bash
-dist/linux/quartet-office-3.1.0-x64.AppImage
+dist/linux/quartet-office-3.1.0-x86_64.AppImage
 dist/linux/linux-unpacked/quartet-office
 ```
 
@@ -88,7 +88,7 @@ the system Node. It does not download a private Node runtime.
 | `dist\office\Quartet Office.exe` | Portable executable |
 | `dist\office\win-unpacked\Quartet Office.exe` | Unpacked Electron app |
 | `dist\installers\office\Quartet Office Setup 3.1.0.exe` | Per-user installer |
-| `dist/linux/quartet-office-3.1.0-x64.AppImage` | Linux source build; one file to run |
+| `dist/linux/quartet-office-3.1.0-x86_64.AppImage` | Linux source build; one file to run |
 | `dist/linux/linux-unpacked/quartet-office` | Unpacked Linux app (console output works here) |
 
 The installer creates a **Quartet Office** Start Menu entry and optional Open

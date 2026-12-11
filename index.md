@@ -125,7 +125,7 @@ dist/office/builder-*.yml           electron-builder metadata
 dist/installers/office/
   Quartet Office Setup 3.1.0.exe    per-user NSIS installer
   builder-debug.yml                 generated script (associations + shortcuts)
-dist/linux/quartet-office-3.1.0-x64.AppImage   Linux source build
+dist/linux/quartet-office-3.1.0-x86_64.AppImage   Linux source build
 dist/linux/linux-unpacked/quartet-office       unpacked Linux app (stdout works here)
   resources/app.asar                the same renderer + main process
   resources/icons/*.png             the 512 px icon

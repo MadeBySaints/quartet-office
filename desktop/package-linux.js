@@ -39,6 +39,9 @@ async function packageLinux(){
       },
       linux: {
         executableName: "quartet-office",
+        /* Link the running window to the shipped .desktop file, so the dock
+           uses the Quartet icon instead of a generic Electron one. */
+        syncDesktopName: true,
         icon: "assets/icons/" + APP.key + ".png",
         category: "Office",
         synopsis: "Docs, Sheets, Slides and Photos in one offline desktop app",
