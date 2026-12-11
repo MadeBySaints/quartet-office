@@ -48,3 +48,12 @@ test("keeps a unicode escape and drops its fallback character", () => {
 test("refuses a file without an RTF header", () => {
   assert.throws(() => Rtf.toHtml("<html>no</html>"), /not an RTF document/);
 });
+
+test("a skipped destination group does not unbalance the format state", () => {
+  /* The font table is skipped, but the bold state around it must survive. */
+  const html = Rtf.toHtml("{\\rtf1\\b Bold {\\fonttbl{\\f0 Arial;}} still bold\\b0  plain\\par}");
+  assert.match(html, /<b>Bold <\/b>/);
+  assert.match(html, /still bold/);
+  assert.match(html, /plain/);
+  assert.doesNotMatch(html, /fonttbl|Arial/);
+});

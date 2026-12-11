@@ -248,7 +248,9 @@
       if(ch === "{"){
         flushText();
         depth++;
-        if(skipTo < 0) stack.push(Object.assign({}, state));
+        /* Push for every group, including a skipped destination group. The
+           matching } always pops; a conditional push lost the outer state. */
+        stack.push(Object.assign({}, state));
         at++;
         continue;
       }
