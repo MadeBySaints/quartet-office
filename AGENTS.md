@@ -106,6 +106,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | ZIP container behind `.docx` and `.xlsx` | `js/zip.js` (tested by `test/zip.test.js`) |
 | DOCX reader (headings, runs, lists, tables, pictures, safe links) | `js/docx.js` (tested by `test/docx.test.js`) |
 | Format picker and importer registry (new file types) | `js/importers.js`; format readers in `js/formats/` (tested by `test/importers.test.js`, `test/layout.test.js`) |
+| Legacy compound files (`.doc`, `.xls`, `.ppt`, `.pps`) | `js/formats/cfb.js` (tested by `test/cfb.test.js`) |
 | Formula engine (ranges, names, criteria, Excel error codes) | `js/formula.js` (60 cases in `test/formula.test.js`); grid in `js/sheets.js` |
 | Legacy storage migration | `js/migrate.js` (tested by `test/migrate.test.js`) |
 | Asset protocol containment | `desktop/asset-path.js` (tested by `test/path.test.js`) |
