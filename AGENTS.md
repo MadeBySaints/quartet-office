@@ -145,7 +145,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 220 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
+npm test                  # node:test — 222 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
 npm start                 # the app: one window with program tabs
 build.cmd                 # double-click source build: Node bootstrap, npm ci, tests, portable + installer
 build.sh                  # Linux source build: system Node 20+, npm ci, tests, AppImage
@@ -388,7 +388,8 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
 - **Theme buttons are queried as `button[data-theme-pref]`.** `<html>` also carries
   `data-theme-pref` (the pre-paint script), so a bare attribute selector is
   matched by `closest()` on every click and re-applies the theme with a toast.
-  Keep `applyTheme()` and the document click handler scoped to buttons.
+  Keep `applyTheme()` and the document click handler scoped to buttons. Call the
+  choice "system", never "Windows": the same page runs on Linux and macOS.
 - **The File tab is not a ribbon tab.** It carries `.file-rtab` (no `data-rtab`)
   and opens the backstage overlay instead of switching panels; `ribbonTab()`
   skips it deliberately.
