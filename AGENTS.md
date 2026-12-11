@@ -145,7 +145,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 219 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
+npm test                  # node:test — 220 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
 npm start                 # the app: one window with program tabs
 build.cmd                 # double-click source build: Node bootstrap, npm ci, tests, portable + installer
 build.sh                  # Linux source build: system Node 20+, npm ci, tests, AppImage
