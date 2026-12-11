@@ -2061,7 +2061,9 @@ if(!app.requestSingleInstanceLock()){
     /* .xlsx is a ZIP of XML. The renderer has no inflate, so the shell opens the
        file the user picked, expands it in memory and returns only the XML parts.
        No path or buffer crosses the bridge. */
-    function zipEntries(buf){
+    function zipEntries(buf, maxTotal){
+      const limit = maxTotal || 256 * 1024 * 1024;
+      let total = 0;
       let eocd = -1;
       const floor = Math.max(0, buf.length - 66000);
       for(let i = buf.length - 22; i >= floor; i--){
@@ -2086,8 +2088,20 @@ if(!app.requestSingleInstanceLock()){
         if(compressed <= 64 * 1024 * 1024 && start + compressed <= buf.length){
           const raw = buf.subarray(start, start + compressed);
           try {
-            out[name] = method === 8 ? zlib.inflateRawSync(raw) : Buffer.from(raw);
-          } catch(e){ /* skip an entry we cannot expand */ }
+            const room = limit - total;
+            if(room <= 0) throw new Error("archive expands past the limit");
+            /* Bound each inflate, so a small archive cannot allocate gigabytes
+               before the total is checked. */
+            const data = method === 8
+              ? zlib.inflateRawSync(raw, { maxOutputLength: room })
+              : Buffer.from(raw);
+            if(data.length > room) throw new Error("archive expands past the limit");
+            total += data.length;
+            out[name] = data;
+          } catch(e){
+            if(/past the limit/i.test(String(e && e.message))) throw e;
+            /* skip an entry we cannot expand */
+          }
         }
         at += 46 + nameLen + extraLen + commentLen;
       }
@@ -2352,7 +2366,7 @@ if(!app.requestSingleInstanceLock()){
         const ext = path.extname(file).replace(/^\./, "").toLowerCase();
         const zip = buf.length > 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 3 && buf[3] === 4;
         if(!zip) return { ok: true, name: path.basename(file), ext, zip: false, bytes: buf };
-        const entries = zipEntries(buf);
+        const entries = zipEntries(buf, 256 * 1024 * 1024);
         const names = Object.keys(entries);
         if(names.length > 5000) return { ok: false, error: "That archive has too many parts." };
         let total = 0;
@@ -2360,7 +2374,9 @@ if(!app.requestSingleInstanceLock()){
         if(total > 256 * 1024 * 1024) return { ok: false, error: "That archive is too large to open." };
         return { ok: true, name: path.basename(file), ext, zip: true, entries };
       } catch(e){
-        return { ok: false, error: "That file could not be read." };
+        return { ok: false, error: /past the limit/i.test(String(e && e.message))
+          ? "That archive is too large to open."
+          : "That file could not be read." };
       }
     });
 
