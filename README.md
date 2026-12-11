@@ -36,8 +36,9 @@ content is sample data created for the README, not a mockup.
 
 Write long-form documents with headings, lists, tables, images and links. Find
 and replace across the open document or every document; insert images with an
-automatic size budget; export to Word (`.docx`), HTML, plain text or PDF; import
-Word documents with headings, runs, lists, tables and pictures.
+automatic size budget; export to Word (`.docx`), Markdown, HTML, plain text or
+PDF; import Word documents with headings, runs, lists, tables and pictures,
+plus RTF, Markdown and EPUB books.
 
 ### Sheets
 

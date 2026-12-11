@@ -41,7 +41,7 @@
         <div class="home-head">
           <div>
             <h2>Docs</h2>
-            <p>Long-form writing. Each document is a file on this machine and exports to Word, HTML or plain text.</p>
+            <p>Long-form writing. Each document is a file on this machine and exports to Word, Markdown, HTML, PDF or plain text.</p>
           </div>
           <div class="home-actions">
             <button class="tb" id="docs-open-file" title="Open a document Quartet can import">Open file</button>
@@ -108,7 +108,7 @@
             <span data-tab="home" class="sep"></span>
             <button class="tb" id="doc-export-html" data-tab="home">HTML</button>
             <button class="tb" id="doc-export-txt" data-tab="home">Text</button>
-            <button class="tb" id="doc-export-doc" data-tab="home">.doc</button>
+            <button class="tb" id="doc-export-md" data-tab="home" title="Download a Markdown file">Markdown</button>
             <button class="tb" id="doc-export-pdf" data-tab="home">PDF</button>
             <button class="tb primary" id="doc-export-docx" data-tab="home">Download .docx</button>
 
@@ -947,6 +947,9 @@
 <script src="js/sheets.js"></script>
 <script src="js/slides.js"></script>
 <script src="js/importers.js"></script>
+<script src="js/formats/rtf.js"></script>
+<script src="js/formats/markdown.js"></script>
+<script src="js/formats/epub.js"></script>
 <script src="js/connectors.js"></script>
 <script src="vendor/fabric.min.js"></script>
 <script src="js/photos.js"></script>

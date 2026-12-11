@@ -615,7 +615,13 @@ its own). The shell caps a pick at 120 MB, an expanded archive at 256 MB and
 the bridge. The Word, Excel and PowerPoint adapters use the existing DOCX,
 XLSX and PPTX readers, so macro and template containers open the same way.
 `test/fixtures/` holds real samples and `test/layout.test.js` checks the parts
-a user would notice.
+a user would notice. Docs also reads RTF, Markdown and EPUB through the same
+picker. RTF keeps paragraphs, emphasis, lists and simple tables; a font table,
+picture or field is dropped. EPUB follows the spine and turns manifest pictures
+into data URLs under the Docs image budget; DRM is refused. Markdown is read and
+written both ways. The old "Word-compatible page (.doc)" export was HTML with a
+wrong extension and is gone: Word export is `.docx`, and Markdown is the plain
+text interchange.
 
 **DOCX is written and read locally.** `docxParts()` assembles the OOXML parts and
 `docxBlob()` returns the bytes; the writer emits A4 page setup and margins, a

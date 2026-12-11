@@ -7,7 +7,7 @@ Last verified: 2026-12-11 · app version 3.1.0 · one window with Docs, Sheets,
 Slides and Photos tabs · a hardened shell (CSP, navigation
 guard, IPC sender check), theme switching, ribbon tabs, a startup that resumes
 the last program tab (or pins Docs), command palette and global file search, Docs find & replace (options and all-document
-results), safe links, image budgeting, table tools and `.docx` import/export,
+results), safe links, image budgeting, table tools, `.docx` import/export, RTF/Markdown/EPUB import and Markdown export,
 Sheets fills/borders/merges/named ranges/number formats/cross-sheet formulas,
 Excel-style formula errors, a 60-case formula regression suite, measured 400 × 60
 painting, per-range data validation, snapshot undo for every write, and
@@ -106,6 +106,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | ZIP container behind `.docx` and `.xlsx` | `js/zip.js` (tested by `test/zip.test.js`) |
 | DOCX reader (headings, runs, lists, tables, pictures, safe links) | `js/docx.js` (tested by `test/docx.test.js`) |
 | Format picker and importer registry (new file types) | `js/importers.js`; format readers in `js/formats/` (tested by `test/importers.test.js`, `test/layout.test.js`) |
+| RTF, Markdown and EPUB text documents | `js/formats/rtf.js`, `js/formats/markdown.js`, `js/formats/epub.js` (tested by `test/rtf.test.js`, `test/markdown.test.js`, `test/epub.test.js`) |
 | Legacy compound files (`.doc`, `.xls`, `.ppt`, `.pps`) | `js/formats/cfb.js` (tested by `test/cfb.test.js`) |
 | Formula engine (ranges, names, criteria, Excel error codes) | `js/formula.js` (60 cases in `test/formula.test.js`); grid in `js/sheets.js` |
 | Legacy storage migration | `js/migrate.js` (tested by `test/migrate.test.js`) |
@@ -138,7 +139,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 103 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, packaging, release docs and installer/Linux CI
+npm test                  # node:test — 153 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, RTF/Markdown/EPUB, release docs and installer/Linux CI
 npm start                 # the app: one window with program tabs
 build.cmd                 # double-click source build: Node bootstrap, npm ci, tests, portable + installer
 build.sh                  # Linux source build: system Node 20+, npm ci, tests, AppImage
@@ -440,6 +441,11 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   rows, fills and `gridSpan`, and explicit image extents. Word and LibreOffice
   both open it; a one-page A4 smoke document round-trips through LibreOffice at
   the same page count and 0.9 in margins.
+- **Word means `.docx`, not a renamed web page.** Docs used to offer a
+  "Word-compatible page (.doc)" that wrote HTML with a `.doc` extension. That
+  export is gone: the Word button writes real OOXML `.docx`, and the plain
+  interchange format is Markdown (`.md`). Do not add an HTML download that
+  claims to be a Word document.
 - **New formats use one picker.** `#docs-open-file`, `#sheets-open-file` and
   `#slides-open-file` call `App.importers.open(app)`. `quartet:format-pick` in
   `desktop/main.js` returns the chosen file's bytes, or the named entries of a
