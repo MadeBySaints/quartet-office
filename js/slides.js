@@ -1525,6 +1525,7 @@
     commit(){ save(); },
     images(){ return deck && deck.slides[index] ? (deck.slides[index].images || []).length : 0; },
     tables(){ return deck && deck.slides[index] ? (deck.slides[index].tables || []).length : 0; },
+    importPptxResponse,
     present(){ if(fileId) showPresent(); },
     stopPresent(){ closePresent(); },
     buildPptx(){

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The Docs, Sheets and Slides screens have an *Open file* button. One picker
+  and one registry (`js/importers.js`) choose the reader: Word macro and
+  template containers (`.docx`, `.docm`, `.dotx`, `.dotm`), Excel (`.xlsx`,
+  `.xlsm`, `.xltx`), PowerPoint (`.pptx`, `.pptm`, `.potx`, `.ppsx`), plain
+  text, HTML and CSV/TSV. A new format plugs into the same dialog.
+- `test/fixtures/` holds a real DOCX, XLSX, PPTX, CSV, text, HTML and Markdown
+  sample. `test/layout.test.js` checks that headings, bold runs, tables,
+  pictures, frozen panes, merges, slide titles and CSV quotes survive the trip.
+
 ## 3.1.0 — 2026-12-11
 
 ### Added

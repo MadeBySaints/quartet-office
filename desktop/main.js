@@ -2321,6 +2321,49 @@ if(!app.requestSingleInstanceLock()){
       return readDocxFile(picked.filePaths[0]);
     });
 
+    /* --------------------------------------------------- any format */
+    /* New document formats share one picker. The shell only reads and expands
+       the chosen file: a ZIP comes back as named entries, anything else as
+       bytes. The parser lives in the renderer (js/importers.js and its format
+       modules), so the main process never grows a format or a converter. */
+    onCall("quartet:format-pick", async (event, payload) => {
+      const owner = BrowserWindow.fromWebContents(event.sender);
+      const asked = payload && typeof payload === "object" ? payload : {};
+      const extensions = (Array.isArray(asked.extensions) ? asked.extensions : [])
+        .map(ext => String(ext || "").toLowerCase().replace(/^\./, ""))
+        .filter(ext => /^[a-z0-9]{1,10}$/.test(ext))
+        .slice(0, 80);
+      const openOptions = {
+        title: String(asked.title || "Open a file").slice(0, 80),
+        properties: ["openFile"],
+        filters: extensions.length
+          ? [{ name: "Supported files", extensions }, { name: "All files", extensions: ["*"] }]
+          : [{ name: "All files", extensions: ["*"] }]
+      };
+      const picked = owner
+        ? await dialog.showOpenDialog(owner, openOptions)
+        : await dialog.showOpenDialog(openOptions);
+      if(picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
+      const file = picked.filePaths[0];
+      try {
+        const stat = await fs.promises.stat(file);
+        if(stat.size > 120 * 1024 * 1024) return { ok: false, error: "That file is larger than 120 MB." };
+        const buf = await fs.promises.readFile(file);
+        const ext = path.extname(file).replace(/^\./, "").toLowerCase();
+        const zip = buf.length > 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 3 && buf[3] === 4;
+        if(!zip) return { ok: true, name: path.basename(file), ext, zip: false, bytes: buf };
+        const entries = zipEntries(buf);
+        const names = Object.keys(entries);
+        if(names.length > 5000) return { ok: false, error: "That archive has too many parts." };
+        let total = 0;
+        names.forEach(name => { total += entries[name].length; });
+        if(total > 256 * 1024 * 1024) return { ok: false, error: "That archive is too large to open." };
+        return { ok: true, name: path.basename(file), ext, zip: true, entries };
+      } catch(e){
+        return { ok: false, error: "That file could not be read." };
+      }
+    });
+
     /* --------------------------------------------------- version history */
     function versionDir(id){
       return path.join(VERSION_DIR, String(id).replace(/[^a-z0-9]/gi, ""));

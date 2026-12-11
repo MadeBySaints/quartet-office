@@ -6,6 +6,7 @@
 # Local agent/tool state
 /.freebuff/
 /.cloud-attachments/
+/.worktrees/
 
 # Local environment and smoke artifacts
 .env

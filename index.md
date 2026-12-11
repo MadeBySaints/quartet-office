@@ -35,7 +35,8 @@ Quartet Office/
 ├─ docs/screenshots/          Seeded live screenshots used by README.md
 ├─ docs/SIGNING.md            Windows signing options, current prices and the unsigned-release runbook
 ├─ js/                        Renderer (no build step, loaded in order by index.html)
-├─ test/*.test.js             node:test suites: 103 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, single-app packaging, source build, release docs, installer and Linux CI
+├─ test/*.test.js             node:test suites: 123 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, single-app packaging, source build, format picker, layout fixtures, release docs, installer and Linux CI
+├─ test/fixtures/             Real sample DOCX, XLSX, PPTX, CSV, text, HTML and Markdown files plus their generator
 ├─ .github/workflows/checks.yml  CI: syntax, tests, portable artifact
 ├─ .github/workflows/installers.yml  CI: the installer on a clean runner; marks the installer card
 ├─ .github/workflows/linux.yml  CI: the Linux AppImage on a clean Ubuntu runner
@@ -66,6 +67,7 @@ and precede any import/export.
 | File | Exposes | Responsibility |
 | --- | --- | --- |
 | `js/theme-boot.js` | — | Pre-paint theme bootstrap: reads `quartet.theme` and sets `data-theme`/`data-theme-pref` before the stylesheet paints |
+| `js/importers.js` | `App.importers` | One picker and registry for non-native formats: extension → reader, bytes or ZIP entries from `quartet:format-pick`, shared XML/media/CSV helpers. Built-in readers: Word macro/template containers, Excel, PowerPoint, plain text, HTML and CSV/TSV. New readers register themselves from `js/formats/` |
 | `js/shared.js` | `window.App` | `$`/`$$`, toast/flash/debounce/escapeHtml/relTime, `store` (`quartet.` prefix), `Files` (index + CRUD + `.quartet.json` bundles), legacy migration, modals (`ui.modal/ask/confirm/pick`), backup & restore, `goTo` and the rail tab strip (`paintTabs`, roving tabindex, Ctrl+Tab), startup landing (`lastApp`/`startApp`), `onOpenApp`, `onOpenFile`, theme engine (`App.theme`), ribbon tabs (`App.ribbonTab`), command palette (`App.palette`), File backstage (`App.backstage`), search across every file (`App.search`), per-file version history (`App.versions`), PDF export (`App.pdf`), undo/redo stacks (`App.history`), automatic backups (`App.backup`) |
 | `js/migrate.js` | `App.Migration` | Pure legacy migration (`lite.doc/sheet/deck` → file index); loaded before `shared.js` and tested by `node --test` |
 | `js/formula.js` | `App.Formula` | Sheets formula engine: cell/sheet references, named ranges, criteria functions, range aggregates; DOM-free and tested by `node --test` |

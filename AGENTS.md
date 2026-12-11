@@ -105,6 +105,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | Connectors view, BYOC credential forms, Discord/Slack/webhook send | `js/connectors.js` |
 | ZIP container behind `.docx` and `.xlsx` | `js/zip.js` (tested by `test/zip.test.js`) |
 | DOCX reader (headings, runs, lists, tables, pictures, safe links) | `js/docx.js` (tested by `test/docx.test.js`) |
+| Format picker and importer registry (new file types) | `js/importers.js`; format readers in `js/formats/` (tested by `test/importers.test.js`, `test/layout.test.js`) |
 | Formula engine (ranges, names, criteria, Excel error codes) | `js/formula.js` (60 cases in `test/formula.test.js`); grid in `js/sheets.js` |
 | Legacy storage migration | `js/migrate.js` (tested by `test/migrate.test.js`) |
 | Asset protocol containment | `desktop/asset-path.js` (tested by `test/path.test.js`) |
@@ -438,6 +439,13 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   rows, fills and `gridSpan`, and explicit image extents. Word and LibreOffice
   both open it; a one-page A4 smoke document round-trips through LibreOffice at
   the same page count and 0.9 in margins.
+- **New formats use one picker.** `#docs-open-file`, `#sheets-open-file` and
+  `#slides-open-file` call `App.importers.open(app)`. `quartet:format-pick` in
+  `desktop/main.js` returns the chosen file's bytes, or the named entries of a
+  ZIP container; a reader registered in `js/importers.js` (or a module in
+  `js/formats/` loaded after it) turns those into a document, workbook or deck.
+  Register the extensions instead of adding another picker. The shell caps a
+  pick at 120 MB, an expanded archive at 256 MB and 5000 parts.
 - **DOCX import is structural, not a converter.** `quartet:docx-pick` expands
   the container in the main process and sends only document/styles/numbering/
   header/footer XML plus PNG/JPEG/GIF/BMP/SVG media as data URLs. `js/docx.js`

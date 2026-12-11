@@ -44,6 +44,7 @@
             <p>Long-form writing. Each document is a file on this machine and exports to Word, HTML or plain text.</p>
           </div>
           <div class="home-actions">
+            <button class="tb" id="docs-open-file" title="Open a document Quartet can import">Open file</button>
             <button class="tb" id="docs-import">Import text</button>
             <button class="tb" id="docs-import-docx" title="Import a Word .docx document">Import Word</button>
             <button class="tb primary" id="docs-new">+ New document</button>
@@ -183,6 +184,7 @@
             <p>Workbooks with formulas, tabs and charts. Charts can be dropped into Docs or Slides.</p>
           </div>
           <div class="home-actions">
+            <button class="tb" id="sheets-open-file" title="Open a workbook Quartet can import">Open file</button>
             <button class="tb" id="sheets-import">Import CSV</button>
             <button class="tb" id="sheets-import-xlsx">Import Excel</button>
             <button class="tb primary" id="sheets-new">+ New workbook</button>
@@ -364,6 +366,7 @@
             <button class="tb" id="slide-img-del" hidden title="Remove the chart from this slide" data-tab="insert">Remove chart</button>
             <button class="tb" id="slide-table" title="Insert a 3 × 3 table" data-tab="insert">Table</button>
             <button class="tb" id="slide-from-chart" title="Add a slide with a chart from Sheets" data-tab="insert">Chart from Sheets</button>
+            <button class="tb" id="slides-open-file" title="Open a deck Quartet can import" data-tab="insert">Open file</button>
             <button class="tb" id="slides-import-pptx" title="Open a .pptx and turn it into an editable deck" data-tab="insert">Import PPTX</button>
             <button class="tb" id="slide-import-pdf" title="Turn every PDF page into an image slide" data-tab="insert">PDF pages</button>
             <button class="tb" id="slide-import-images" title="Turn images into image slides" data-tab="insert">Images</button>
@@ -943,6 +946,7 @@
 <script src="js/docs.js"></script>
 <script src="js/sheets.js"></script>
 <script src="js/slides.js"></script>
+<script src="js/importers.js"></script>
 <script src="js/connectors.js"></script>
 <script src="vendor/fabric.min.js"></script>
 <script src="js/photos.js"></script>

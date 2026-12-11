@@ -606,6 +606,17 @@ inside a table and offers row/column add/delete, merge/split, header toggle and
 width; it keeps its own 20-step HTML snapshot undo so a table edit does not rely
 on the browser's contenteditable undo.
 
+**One picker opens the other formats.** The *Open file* buttons call
+`App.importers.open(app)`. `quartet:format-pick` reads the chosen file in the
+main process and returns bytes, or a ZIP's named entries; the registry in
+`js/importers.js` finds a reader by extension (a module in `js/formats/` adds
+its own). The shell caps a pick at 120 MB, an expanded archive at 256 MB and
+5000 parts. Only the XML parts and supported pictures a reader asks for cross
+the bridge. The Word, Excel and PowerPoint adapters use the existing DOCX,
+XLSX and PPTX readers, so macro and template containers open the same way.
+`test/fixtures/` holds real samples and `test/layout.test.js` checks the parts
+a user would notice.
+
 **DOCX is written and read locally.** `docxParts()` assembles the OOXML parts and
 `docxBlob()` returns the bytes; the writer emits A4 page setup and margins, a
 header/footer part, real numbering for lists, table borders/fills/header row/
