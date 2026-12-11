@@ -238,9 +238,10 @@ function xlsbWorkbook(){
   );
   const shared = [].concat(
     Array.from(recordB(0x009F, u32bytes(3).concat(u32bytes(3)))),
-    Array.from(recordB(0x0013, wide("Item"))),
-    Array.from(recordB(0x0013, wide("Alpha"))),
-    Array.from(recordB(0x0013, wide("Hello"))),
+    /* BrtSSTItem is a RichStr: the fRichStr flag byte comes first. */
+    Array.from(recordB(0x0013, [0].concat(wide("Item")))),
+    Array.from(recordB(0x0013, [0].concat(wide("Alpha")))),
+    Array.from(recordB(0x0013, [0].concat(wide("Hello")))),
     Array.from(recordB(0x00A0, []))
   );
   const sheet1 = [].concat(

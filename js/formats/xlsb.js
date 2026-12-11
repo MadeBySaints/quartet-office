@@ -106,7 +106,9 @@
 
     if(entries["xl/sharedStrings.bin"]){
       records(entries["xl/sharedStrings.bin"], (id, from, to) => {
-        if(id === 0x0013) shared.push(wide(entries["xl/sharedStrings.bin"], from).text);
+        /* BrtSSTItem is a RichStr: one fRichStr byte before the wide string.
+           Reading from `from` turned that flag into the character count. */
+        if(id === 0x0013 && from < to) shared.push(wide(entries["xl/sharedStrings.bin"], from + 1).text);
       });
     }
 

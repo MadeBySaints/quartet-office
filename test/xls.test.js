@@ -61,3 +61,18 @@ test("an RK integer and a scaled RK decode correctly", () => {
   assert.equal(Xls.rkValue(((8 << 2) | 2) >>> 0), 8);
   assert.equal(Xls.rkValue((((8 << 2) | 3) >>> 0)), 0.08);
 });
+
+/* LibreOffice wrote this file from a CSV; it is the producer-made counterpart
+   to the hand-built sample.xls. */
+test("a LibreOffice-written .xls opens with its values", () => {
+  const sheets = Xls.read(new Uint8Array(fs.readFileSync(path.join(__dirname, "fixtures", "real.xls"))));
+  assert.ok(Array.isArray(sheets));
+  assert.equal(sheets.length, 1);
+  assert.equal(sheets[0].name, "sheet");
+  assert.equal(sheets[0].cells.A1, "item");
+  assert.equal(sheets[0].cells.B1, "total");
+  assert.equal(sheets[0].cells.A2, "Alpha");
+  assert.equal(sheets[0].cells.B2, "7");
+  assert.equal(sheets[0].cells.A3, "Beta");
+  assert.equal(sheets[0].cells.B3, "8");
+});
