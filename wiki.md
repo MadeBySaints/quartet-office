@@ -83,7 +83,10 @@ persists `quartet.lastApp`; it never opens a window. Startup reopens that tab
 unless `quartet.startApp` is `"docs"`, which pins the landing to Docs; the
 palette's Startup commands set the choice. Tabs carry `role="tab"` and
 `aria-selected` with a roving tabindex, so Arrow keys move between them and
-Ctrl+Tab cycles; Ctrl+1..5 jump straight to one.
+Ctrl+Tab cycles; Ctrl+1..5 jump straight to one. The rail itself scrolls when
+the window is short, so *Tell me*, *All files*, *Back up*, *Restore*,
+*Report an issue* and the theme switch stay reachable; labels wrap inside the
+rail instead of spilling past its edge.
 
 The shell keeps exactly one app window. Menu commands, a second launch and
 `window.desktop.openApp()` from the bridge all call `showApp()`, which sends

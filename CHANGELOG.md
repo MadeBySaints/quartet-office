@@ -11,6 +11,12 @@
 - `.github/workflows/linux.yml` builds the AppImage on a clean Ubuntu runner and
   uploads it as an artifact.
 
+### Fixed
+
+- The left rail scrolls on a short window, so *All files*, the backup and
+  restore links, *Report an issue* and the theme switch no longer sit past the
+  bottom edge. Rail labels wrap inside the rail instead of being clipped.
+
 ### Notes
 
 - Windows 10/11 x64 stays the supported platform. The Linux build is a source
