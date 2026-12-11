@@ -15,7 +15,8 @@ XLSX/PDF (styled XLSX import **and** export, including freeze panes, conditional
 rules, merges and validation; charts are reported as skipped), slide rich text, free-placed
 images, a per-layout deck master, editable slide tables, a presenter window,
 slide and element builds, transitions, numbers, PPTX/PDF/HTML export, `.pptx`
-import with themes and group transforms, PDF/image slides, the File backstage,
+import with themes and group transforms, editable PDF text and picture import
+with a page-image fallback, the File backstage,
 undo/redo, per-file version history, automatic rotating backups, Photos (a Fabric.js photo editor with
 tabs, saved and pinned projects, non-destructive crop/resize, batch export,
 groups/masks/blends, curves/levels, annotation/redaction and Docs/Slides hand-off) and BYOC
@@ -126,7 +127,8 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | Deck master, per-layout overrides, element builds | `js/slides.js` (`masterValues`, `masterValuesFor`, `applyMaster`, `buildTargets`), `styles.css` |
 | Slide tables | `js/slides.js` (`renderTables`, `tablePrint`), `js/pptx.js` (`tableFrame`) |
 | Presenter view | `presenter.html`, `js/presenter.js`, `desktop/main.js` (`openPresenter`) |
-| PDF/image slides | `js/slides.js` (`imageDeck`), `desktop/main.js` (`quartet:pdf-import`) |
+| PDF text and picture import | `js/formats/pdf.js` (`App.pdfEdit`, tested by `test/pdf.test.js`); button `#slide-import-pdf` in `js/slides.js` |
+| PDF page-image fallback | `js/slides.js` (`imageDeck`), `desktop/main.js` (`quartet:pdf-import`) |
 | Named ranges | `js/sheets.js` (`book.names`, `openNames`) |
 | Slide animations and Apply to all | `js/slides.js`, rules in `styles.css` |
 | Email (SMTP) connector | `js/connectors.js` (`mail*`), `desktop/main.js` (`quartet:mail-*`, `smtpSession`) |
@@ -143,7 +145,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 153 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, RTF/Markdown/EPUB, release docs and installer/Linux CI
+npm test                  # node:test — 219 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
 npm start                 # the app: one window with program tabs
 build.cmd                 # double-click source build: Node bootstrap, npm ci, tests, portable + installer
 build.sh                  # Linux source build: system Node 20+, npm ci, tests, AppImage
@@ -230,9 +232,10 @@ colours and group-transformed positions; all XML parts parse), and
 `SMOKE_PRESENTER {"before":{"title":"Opening","next":"Closing","notes":"Speaker note one","timer":"00:01"},"after":{"title":"Closing"},"audience":{"title":"Closing","slides":1,"on":true}}`
 (the presenter window shows the current slide, next title, speaker notes and a
 timer; Next advances the audience too, with one slide card on screen), and
-`SMOKE_PDF {"pages":5,"fullBleed":true,"blank":true,"pngs":true}`
-(a generated five-page PDF becomes five blank-layout image slides with
-full-bleed PNGs, in one new deck), and
+`SMOKE_PDF {"pages":5,"text":5,"fullBleed":false,"blank":false,"pngs":false,"editable":true,"fallbackPages":5,"fallbackPngs":true}`
+(a generated five-page PDF opens as five editable slides with text, or as five
+blank-layout image slides when the reader cannot take the text; the probe then
+calls the page-image renderer directly and checks five full-page PNGs), and
 `SMOKE_PERF {"openMs":84,"cells":24000,"typeMs":31.2,"lastRow":"Row 400","scrollTop":11521}`
 (a 400 × 60 grid opens and commits an edit under the card's 300 ms / 50 ms
 budgets and row 400 reads back after scrolling; the same probe measured
@@ -536,12 +539,16 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   still owns the deck; the presenter never writes a file. Notes, next slide and
   the elapsed timer stay on the presenter screen. Close either window and both
   end the show.
-- **PDF pages become image slides through Chromium's PDF viewer.**
-  `quartet:pdf-import` reads the chosen PDF, parses its page count and MediaBox,
-  then captures each page from a hidden `BrowserWindow` with `plugins: true`.
-  The renderer builds a new blank-layout deck, one full-bleed PNG per page, in
-  page order; the original PDF is only read. The same `Images` action imports
-  image files as slides. No PDF library is bundled.
+- **PDF import reads the page first, then falls back to pictures.**
+  `js/formats/pdf.js` expands xref tables and streams, the page tree, Flate
+  content streams, fonts (ToUnicode or WinAnsi) and image XObjects. Text runs
+  become the slide title and body, which stay editable; pictures keep their
+  page geometry and painted paths become one SVG layer. Encrypted PDFs are
+  refused. `#slide-import-pdf` falls back to `quartet:pdf-import`, which
+  captures each page from a hidden `BrowserWindow` with `plugins: true` into a
+  full-bleed PNG. The original PDF is only read. No PDF library is bundled and
+  no page is modified. The smoke probe accepts either path and checks the
+  fallback separately.
 - **SMTP is implemented on `net`/`tls`.** No mail library: `smtpSession()` speaks
   EHLO/STARTTLS/AUTH PLAIN (LOGIN only when the server does not know PLAIN) /
   MAIL/RCPT/DATA, validates certificates, and base64-encodes a UTF-8 plain-text
