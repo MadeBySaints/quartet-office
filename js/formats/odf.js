@@ -578,12 +578,16 @@
               const st = cellStyle(cell, styles);
               if(value !== "") cells[ref] = value;
               if(st) style[ref] = st;
-              if(col > usedC) usedC = col;
-              if(row > usedR) usedR = row;
               const colspan = clamp(parseInt(attr(cell, "table:number-columns-spanned") || "1", 10) || 1, 1, 60);
               const rowspan = clamp(parseInt(attr(cell, "table:number-rows-spanned") || "1", 10) || 1, 1, 400);
               if((colspan > 1 || rowspan > 1) && copy === 0 && col + colspan <= 60 && row + rowspan <= 400){
                 merges.push({ r1: row, c1: col, r2: row + rowspan - 1, c2: col + colspan - 1 });
+              }
+              /* A run of empty repeated cells must not invent the full 60
+                 column width; only content, a style or a merge extends it. */
+              if(value !== "" || st || colspan > 1 || rowspan > 1){
+                if(col > usedC) usedC = col;
+                if(row > usedR) usedR = row;
               }
               col++;
             }
@@ -629,7 +633,9 @@
   }
 
   function textBoxHtml(frame, cx, blocky){
-    const box = kid(frame, "draw:text-box");
+    /* LibreOffice writes title/body text directly inside draw:custom-shape;
+       other producers wrap it in draw:text-box. Both carry text:p children. */
+    const box = kid(frame, "draw:text-box") || frame;
     if(!box) return { html: "", text: "" };
     let html = "";
     const parts = [];
@@ -684,12 +690,19 @@
 
     pages.forEach((drawPage, index) => {
       const frames = all(drawPage, "draw:frame");
-      const textFrames = frames.filter(frame => kid(frame, "draw:text-box"));
-      const titleFrame = textFrames.filter(frame => /(^|\s)title(\s|$)/i.test(attr(frame, "presentation:class")))[0] ||
-        textFrames[0] || null;
-      const title = titleFrame
-        ? textBoxHtml(titleFrame, cx, false)
-        : { html: "", text: "" };
+      const shapes = all(drawPage, "draw:custom-shape");
+      const textFrames = frames.concat(shapes).filter(frame =>
+        kid(frame, "draw:text-box") || (frame.children || []).some(child =>
+          child.name === "text:p" || child.name === "text:h" || child.name === "text:list"));
+      /* LibreOffice often writes a decorated empty shape before the title and
+         marks the title only with draw:name="Title". Choose the first frame
+         that actually carries text. */
+      const boxes = textFrames.map(frame => ({ frame, box: textBoxHtml(frame, cx, false) }));
+      const titleBox = boxes.filter(entry => entry.box.text &&
+          /(^|\s)title(\s|$)/i.test(attr(entry.frame, "presentation:class") + " " + attr(entry.frame, "draw:name")))[0] ||
+        boxes.filter(entry => entry.box.text)[0] || null;
+      const titleFrame = titleBox ? titleBox.frame : null;
+      const title = titleBox ? titleBox.box : { html: "", text: "" };
 
       const bodyFrames = textFrames.filter(frame => frame !== titleFrame &&
         !/(^|\s)(header|footer|slide-number|date-time)(\s|$)/i.test(attr(frame, "presentation:class")));

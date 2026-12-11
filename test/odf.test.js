@@ -4,6 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const zlib = require("node:zlib");
 
 const Odf = require("../js/formats/odf.js");
 
@@ -196,16 +197,18 @@ function unzip(bytes){
   const decoder = new TextDecoder();
   const files = {};
   for(let index = 0; index < count; index++){
+    const method = view.getUint16(at + 10, true);
+    const compressed = view.getUint32(at + 20, true);
     const nameLength = view.getUint16(at + 28, true);
     const extra = view.getUint16(at + 30, true);
     const comment = view.getUint16(at + 32, true);
-    const size = view.getUint32(at + 24, true);
     const local = view.getUint32(at + 42, true);
     const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
     const localName = view.getUint16(local + 26, true);
     const localExtra = view.getUint16(local + 28, true);
     const start = local + 30 + localName + localExtra;
-    files[name] = decoder.decode(bytes.subarray(start, start + size));
+    const raw = bytes.subarray(start, start + compressed);
+    files[name] = decoder.decode(method === 8 ? zlib.inflateRawSync(raw) : raw);
     at += 46 + nameLength + extra + comment;
   }
   return files;
@@ -238,4 +241,38 @@ test("the committed ODP fixture opens with its slide order", () => {
   assert.equal(out.slides[0].title, "Quarterly Report");
   assert.equal(out.slides[1].title, "Next steps");
   assert.equal(out.slides.length, 2);
+});
+
+/* LibreOffice wrote real.odt/.ods/.odp from a small HTML page, a CSV and the
+   PPTX fixture. They catch the shape differences hand-built XML misses. */
+test("a LibreOffice-written .odt keeps its paragraphs, bold run, list and table", () => {
+  const files = fixture("real.odt");
+  const out = Odf.readText({ content: files["content.xml"], styles: files["styles.xml"] || "", media: {} });
+  assert.match(out.html, /Quarterly Report/);
+  assert.match(out.html, /<b>grew 12%<\/b>/);
+  assert.match(out.html, /<ul><li>Alpha<\/li><li>Beta<\/li><\/ul>/);
+  assert.match(out.html, /<table>/);
+  assert.match(out.html, /Item/);
+});
+
+test("a LibreOffice-written .ods does not invent 60 columns", () => {
+  const files = fixture("real.ods");
+  const out = Odf.readSheet({ content: files["content.xml"], styles: files["styles.xml"] || "" });
+  assert.equal(out.tabs[0].name, "sheet");
+  assert.equal(out.tabs[0].cells.A1, "item");
+  assert.equal(out.tabs[0].cells.B2, "7");
+  assert.equal(out.tabs[0].cells.A3, "Beta");
+  assert.ok(out.cols <= 12, "a two-column sheet stays narrow");
+});
+
+test("a LibreOffice-written .odp keeps title, body, picture and table", () => {
+  const files = fixture("real.odp");
+  const out = Odf.readDeck({ content: files["content.xml"], styles: files["styles.xml"] || "", media: {} });
+  assert.equal(out.slides.length, 2);
+  assert.equal(out.slides[0].title, "Quarterly Report");
+  assert.equal(out.slides[0].body, "Revenue grew 12%");
+  assert.equal(out.slides[1].title, "Next steps");
+  assert.equal(out.slides[1].body, "Ship the Linux build");
+  assert.equal(out.slides[1].tables.length, 1);
+  assert.deepEqual(out.slides[1].tables[0].cells[0], ["Item", "Total"]);
 });
