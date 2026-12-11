@@ -13,14 +13,14 @@ test("every system theme button names the system, not Windows", () => {
   assert.equal(buttons.length, 5, "all five theme switches must be present");
   buttons.forEach(button => {
     assert.match(button, /title="Match the system theme"/);
-    assert.doesNotMatch(button, /Windows/);
+    assert.doesNotMatch(button, /windows/i);
   });
-  assert.doesNotMatch(page, /Match Windows/);
+  assert.doesNotMatch(page, /match windows/i);
 });
 
 test("theme messages and commands do not claim a Windows setting", () => {
   const shared = fs.readFileSync(path.join(ROOT, "js", "shared.js"), "utf8");
-  assert.doesNotMatch(shared, /Windows theme/);
+  assert.doesNotMatch(shared, /windows theme/i);
   assert.match(shared, /Following the system theme/);
   assert.match(shared, /Follow the system theme/);
 });

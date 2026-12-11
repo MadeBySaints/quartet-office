@@ -389,7 +389,7 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   `data-theme-pref` (the pre-paint script), so a bare attribute selector is
   matched by `closest()` on every click and re-applies the theme with a toast.
   Keep `applyTheme()` and the document click handler scoped to buttons. Call the
-  choice "system", never "Windows": the same page runs on Linux and macOS.
+  choice "system", never "Windows": the same page runs on Windows and Linux.
 - **The File tab is not a ribbon tab.** It carries `.file-rtab` (no `data-rtab`)
   and opens the backstage overlay instead of switching panels; `ribbonTab()`
   skips it deliberately.
