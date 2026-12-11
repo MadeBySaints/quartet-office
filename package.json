@@ -1,7 +1,7 @@
 {
   "name": "quartet-office",
   "productName": "Quartet Office",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "description": "Docs, Sheets, Slides and Photos in one offline desktop app, with a tab for each and BYOC Discord, Slack and Teams connectors.",
   "author": "Quartet Office",
@@ -14,6 +14,7 @@
     "start": "electron .",
     "test": "node --test \"test/*.test.js\"",
     "package": "node desktop/package-apps.js",
+    "package:linux": "node desktop/package-linux.js",
     "installer": "node desktop/package-installers.js",
     "shortcuts": "powershell -NoProfile -ExecutionPolicy Bypass -File desktop/make-shortcuts.ps1"
   },

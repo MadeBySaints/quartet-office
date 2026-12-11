@@ -3,7 +3,7 @@
 How the suite works and why. Paths are in `index.md`; rules and commands in
 `AGENTS.md`.
 
-Last verified: 2026-12-07 · v3.0.0 · one window with Docs/Sheets/Slides/Photos
+Last verified: 2026-12-11 · v3.1.0 · one window with Docs/Sheets/Slides/Photos
 tabs, a navigation-guarded, sandboxed shell with
 a CSP and sender-checked IPC, undo/redo, growable sheets with merges,
 number formats, named ranges and styled XLSX import/export, DOCX import and
@@ -312,7 +312,7 @@ legacy default or `UserChoice` entry only when it points at Quartet's own
 ProgID. Windows can protect `UserChoice`, so that part is best-effort. A
 document opened this way arrives on the command line, `showApp()` switches to
 the matching tab, and the app imports it (`quartet:open-associated`). Release
-3.0.0 is source-only: `build.cmd` runs `build.ps1`, which bootstraps a private
+3.1.0 is source-only: `build.cmd` runs `build.ps1`, which bootstraps a private
 Node 22 runtime only when Node 20+ is absent, installs from the lockfile, tests,
 and builds both targets. The outputs are unsigned but, because they are compiled
 on the user's machine, normally have no Mark-of-the-Web and avoid SmartScreen's
@@ -321,6 +321,16 @@ promise a warning-free run. The published v3.0.0 source ZIP was built this way
 on a clean profile with no `node` or `npm` on `PATH`: the private Node 22.23.5
 runtime matched its pinned SHA-256, all 101 tests passed and the packaged
 `--smoke` run exited 0.
+
+**Linux** is a source build of the same bundle: `npm run package:linux`
+(`desktop/package-linux.js`) writes one x64 AppImage to `dist/linux/` with the
+512 px PNG icon and no installer, Start Menu entry or file associations.
+`build.sh` runs `npm ci`, `npm test` and that target with the system Node 20+.
+`.github/workflows/linux.yml` builds it on `ubuntu-latest` and uploads the
+AppImage; the Windows `checks` job still owns the end-to-end `--smoke` run, so
+the Linux job is a packaging check. `safeStorage` needs a system keyring on
+Linux; when none is present a credential save fails cleanly instead of writing
+plain text.
 
 **Upgrading from 2.4.1:** the setup replaces the old Office shortcut and deletes
 the four retired program shortcuts, so one visible entry remains. When it finds
@@ -392,10 +402,14 @@ can then move or disappear without breaking the shortcut.
   photo frame, sun and hills. Shapes are normalised 0–1, rendered at 768 px,
   box-filtered to
   16/24/32/48/64/128/256, PNG-compressed inside the `.ico`.
+- **The PNG is 512 px.** `<key>.png` is a separate 512 px render, because an
+  `.ico` entry cannot hold more than 256 px reliably and the Linux AppImage tools
+  want at least 512. `linux.icon` points at `assets/icons/office.png`.
 - **In the exe:** `win.icon` + resource editing, so Explorer and the taskbar see
   the right mark even without the shortcut's `IconLocation`.
-- **In the window:** `iconFor()` prefers `resources/icons/office.ico` when
-  packaged and falls back to `assets/icons/office.ico` in dev.
+- **In the window:** `iconFor()` prefers the packaged icon under
+  `resources/icons/` and falls back to `assets/icons/` in dev. The file name
+  follows `process.platform`: `office.ico` on Windows, `office.png` elsewhere.
 - **In the shortcut:** `IconLocation` = `<install>\office.ico`.
 - **Accent:** each rail tab's dot uses its own fill token
   (`--docs-fill`/`--sheets-fill`/…). Deck accent (`deck.accent`) is separate and
@@ -759,7 +773,7 @@ association; CI also performs the clean-VM install, Start Menu launch and
 uninstall with `desktop/verify-installers.ps1` (`.github/workflows/installers.yml`):
 ```bash
 npm run installer
-ls "dist/installers/office/Quartet Office Setup 3.0.0.exe"
+ls "dist/installers/office/Quartet Office Setup 3.1.0.exe"
 grep -E "assoc-office|OpenWith|oneClick|perMachine" dist/installers/office/builder-debug.yml
 ```
 
@@ -792,6 +806,8 @@ node -e "console.log(require('@electron/asar').listPackage('dist/office/win-unpa
 | Send works but nothing appears | Bot mode needs a channel selected under the right server (webhooks are bound to their own channel). A webhook deleted in Discord returns 404 — make a new one and save it. |
 | A saved credential vanished | `connectors.json` is in the profile and encrypted to the Windows account that saved it; a copied profile or a different Windows user cannot decrypt it. A `QUARTET_USER_DATA` scratch profile has its own. Smoke runs use `connectors-smoke.json` and delete it, so they never touch a real credential. |
 | Connectors say "Not configured" after an update | The encrypted file could not be decrypted on this Windows account, or `safeStorage` is unavailable. Re-enter the credential; the old file is left untouched rather than replaced with plaintext. |
+| Linux: a credential will not save | `safeStorage` needs a system keyring (`libsecret`/`gnome-keyring`); without one the save is refused and no plaintext file is written. |
+| Linux: the AppImage will not start | The file needs FUSE. Run it with `--appimage-extract-and-run`, or use `dist/linux/linux-unpacked/quartet-office`. |
 | A `.docx` or `.xlsx` will not open | The export is a stored ZIP of OOXML. Run `npm test`; if the container is fine, the XML part is malformed. Both are built in the renderer — check the browser console during export rather than the filesystem. For Docs, also check `SMOKE_DOCS`/LibreOffice; the writer is async (`docxBlob()`), so a caller that forgot to `await` gets a pending object, not bytes. |
 | `Import Word` does nothing | It needs `window.desktop.docx`; a browser-only run has no picker. A file over 50 MB, a `.doc`, or a package without `word/document.xml` is refused. Import is structural: headings, runs, lists, tables and pictures survive; themes, masters, fields and floating shapes do not. |
 | An imported Word list has no bullets | Word may put `w:numPr` on the paragraph style (`ListBullet`) instead of the paragraph. `js/docx.js` reads both; if a custom style is neither, the paragraph comes in as plain text by design. |
@@ -845,6 +861,10 @@ node -e "console.log(require('@electron/asar').listPackage('dist/office/win-unpa
 - **Portable and installer, both per-user** — the portable needs no admin rights,
   no registry and no Add/Remove entry; the NSIS setup adds a Start Menu entry, an
   uninstaller and Open With entries without elevation. Both ship the same app.
+- **Linux is a source build, not a second installer** — one x64 AppImage from the
+  same bundle keeps the suite usable off Windows without claiming a Linux
+  installer, Start Menu integration or file associations. PNG icons are 512 px
+  because the AppImage tooling needs that size.
 - **Fabric.js for Photos, vendored** — Fabric is MIT-licensed, ships a standalone
   UMD build, and supplies the canvas object model, filters, text and brushes that
   would otherwise be months of work. It is the one third-party runtime library in

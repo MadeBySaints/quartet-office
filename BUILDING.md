@@ -1,8 +1,9 @@
 # Build Quartet Office from source
 
 Quartet Office is distributed as **source code, not prebuilt executables**.
-You build it on your own Windows PC, so the program you run was compiled on that
-machine and has no downloaded-file mark. There is no code-signing step.
+You build it on your own Windows or Linux PC, so the program you run was
+compiled on that machine and has no downloaded-file mark. There is no
+code-signing step.
 
 ## Quick start (double-click)
 
@@ -27,6 +28,37 @@ attach a Mark-of-the-Web to them; this normally avoids SmartScreen's
 downloaded-file warning. It is **not** a guarantee against antivirus heuristics
 or Windows Smart App Control.
 
+## Linux source build
+
+Linux is source-only: there is no installer and no published binary. Build one
+AppImage with the script:
+
+```bash
+chmod +x build.sh
+./build.sh
+```
+
+The script checks for Node.js 20+ and npm (install them from
+<https://nodejs.org/en/download>), runs `npm ci`, the full test suite and
+`npm run package:linux`, then prints the AppImage path and its SHA-256. Your
+documents live in `~/.config/Quartet Office`, outside the build folder.
+
+Run the AppImage directly, or use the unpacked binary when you want console
+output:
+
+```bash
+dist/linux/quartet-office-3.1.0-x64.AppImage
+dist/linux/linux-unpacked/quartet-office
+```
+
+An AppImage needs FUSE. If the system does not have it, start the AppImage with
+`--appimage-extract-and-run`.
+
+Linux has no Start Menu entry, uninstaller or `.docx`/`.xlsx`/`.pptx` Open With
+entries; open files from inside the app. Connector credentials use the system
+keyring (`libsecret` or `gnome-keyring`). If none is available, Quartet refuses
+to save the credential rather than writing it in plain text.
+
 ## What the builder does
 
 `build.cmd` runs `build.ps1` with a one-process PowerShell execution-policy
@@ -39,12 +71,15 @@ bypass. The script:
    (`4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3`).
    It does not install Node system-wide and does not need administrator rights.
 4. Runs `npm ci`, which installs exactly the dependencies in `package-lock.json`.
-5. Runs `npm test` (the full 101-test suite).
+5. Runs `npm test` (the full 103-test suite).
 6. Runs `npm run package` for the portable app.
 7. Runs `npm run installer` for the per-user NSIS setup.
 
 The only npm packages are Electron and electron-builder; the renderer has no
 framework, bundler or runtime package. Fabric.js is vendored in the repository.
+
+On Linux, `build.sh` does the same `npm ci` → `npm test` → package steps with
+the system Node. It does not download a private Node runtime.
 
 ## Outputs
 
@@ -52,24 +87,30 @@ framework, bundler or runtime package. Fabric.js is vendored in the repository.
 | --- | --- |
 | `dist\office\Quartet Office.exe` | Portable executable |
 | `dist\office\win-unpacked\Quartet Office.exe` | Unpacked Electron app |
-| `dist\installers\office\Quartet Office Setup 3.0.0.exe` | Per-user installer |
+| `dist\installers\office\Quartet Office Setup 3.1.0.exe` | Per-user installer |
+| `dist/linux/quartet-office-3.1.0-x64.AppImage` | Linux source build; one file to run |
+| `dist/linux/linux-unpacked/quartet-office` | Unpacked Linux app (console output works here) |
 
 The installer creates a **Quartet Office** Start Menu entry and optional Open
 With entries for `.docx`, `.xlsx` and `.pptx`. It does not change your default
 handler. Your documents and settings live in `%APPDATA%\Quartet Office`, outside
 the build folder, so rebuilding or deleting the source folder does not delete
-them.
+them. The Linux AppImage is a source build: no installer, Start Menu entry or
+file associations, and its profile is `~/.config/Quartet Office`.
 
 ## Verified source distribution
 
 The published v3.0.0 source ZIP was extracted into a fresh folder and built on a
 clean profile with no `node` or `npm` on `PATH`. `build.cmd` downloaded the
 private Node 22.23.5 ZIP, matched the pinned SHA-256 above, ran all 101 tests,
-produced both outputs, and the packaged `--smoke` run exited 0.
+produced both outputs, and the packaged `--smoke` run exited 0. That clean-profile
+check covers the Windows script. The Linux target is built by `build.sh` and by
+`.github/workflows/linux.yml`, which uploads the AppImage and checks that the
+unpacked binary exists.
 
 ## Requirements
 
-- Windows 10 or Windows 11, 64-bit.
+- Windows 10 or Windows 11, 64-bit, or Linux x64 with Node.js 20+ and npm.
 - Internet access for the first build: Node.js if needed, npm packages, Electron,
   and the NSIS toolchain.
 - About 1 GB free for the download cache, `node_modules`, and build output.
@@ -94,10 +135,19 @@ npm run package
 npm run installer
 ```
 
+On Linux, run `npm test` and `npm run package:linux` instead: `package` and
+`installer` are Windows targets.
+
 Run the portable build directly:
 
 ```bash
 dist\office\win-unpacked\Quartet Office.exe
+```
+
+Run the Linux unpacked build directly:
+
+```bash
+dist/linux/linux-unpacked/quartet-office
 ```
 
 ## Updating
@@ -175,6 +225,21 @@ short path such as `C:\src\quartet-office`. If antivirus quarantines a build
 output, restore it only after checking the file and report the detection; do not
 disable real-time protection globally.
 
+### Linux: `build.sh` stops with “This builder is for Linux”
+
+That is the wrong script. On Windows use `build.cmd`; on Linux run `./build.sh`.
+
+### Linux: the AppImage will not start
+
+An AppImage needs FUSE. Install your distribution's FUSE package, or start the
+file with `--appimage-extract-and-run`.
+
+### Linux: connector credentials will not save
+
+`safeStorage` needs a system keyring (`libsecret` or `gnome-keyring`). Start a
+keyring session and save the credential again. Without one, Quartet reports the
+failure and does not fall back to plain text.
+
 ### Clean rebuild
 
 Close any running Quartet window, then delete `node_modules` and `dist` (and
@@ -184,7 +249,7 @@ Close any running Quartet window, then delete `node_modules` and `dist` (and
 
 Open an issue with:
 
-- Windows version and architecture,
+- your OS and architecture,
 - whether you used Git or the ZIP,
 - the full console error (remove any personal paths if you prefer),
 - the Node version printed by the builder or `node -v`.

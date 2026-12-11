@@ -1,0 +1,48 @@
+name: linux
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Syntax check every first-party script
+        shell: bash
+        run: |
+          set -euo pipefail
+          git ls-files '*.js' | grep -v '^vendor/' | while IFS= read -r file; do
+            node --check "$file"
+          done
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build the AppImage
+        run: npm run package:linux
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      # The Windows checks job owns the end-to-end --smoke run. This job proves
+      # the Linux target packages on a clean runner and publishes the artifact.
+      - name: Check the build outputs
+        run: |
+          test -x dist/linux/linux-unpacked/quartet-office
+          ls -l dist/linux/*.AppImage
+
+      - name: Upload the AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: quartet-office-linux-appimage
+          path: dist/linux/*.AppImage
+          if-no-files-found: error

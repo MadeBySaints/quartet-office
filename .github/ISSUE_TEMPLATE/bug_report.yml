@@ -14,7 +14,7 @@ body:
     attributes:
       label: Quartet Office version
       description: The version is shown on the Downloads page and in the app's release notes.
-      placeholder: "3.0.0"
+      placeholder: "3.1.0"
     validations:
       required: true
   - type: dropdown

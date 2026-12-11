@@ -1,7 +1,7 @@
 # Signing Quartet Office for Windows
 
 **Status: unsigned and not used for the current distribution.** Quartet Office
-3.0.0 is source-only, so the project publishes no executables to sign. Builds
+3.1.0 is source-only, so the project publishes no executables to sign. Builds
 made with `build.cmd` use `signExecutable: false`; Smart App Control or antivirus
 software may still warn. This note is the decision guide for a future signed
 binary release; no certificate or signing account is configured in the
@@ -44,8 +44,8 @@ application/approval process, not a self-serve certificate.
 
    ```powershell
    signtool verify /pa /v "Quartet Office.exe"
-   signtool verify /pa /v "Quartet Office Setup 3.0.0.exe"
-   Get-AuthenticodeSignature "Quartet Office Setup 3.0.0.exe" | Format-List
+   signtool verify /pa /v "Quartet Office Setup 3.1.0.exe"
+   Get-AuthenticodeSignature "Quartet Office Setup 3.1.0.exe" | Format-List
    ```
 
 SignPath's certificate identifies SignPath Foundation, not "Quartet Office".
@@ -111,7 +111,7 @@ Choose one path and provide only the non-secret setup details:
 3. **CA certificate**: the CA, product (OV/EV), publisher legal name and whether
    it uses a hardware token or cloud HSM.
 
-Until one of those exists, the honest release state is **unsigned**. The 3.0.0
+Until one of those exists, the honest release state is **unsigned**. The 3.1.0
 release has no binary assets, so there is no `SHA256SUMS.txt` to publish. Keep
 the SmartScreen and source-build note in the README.
 

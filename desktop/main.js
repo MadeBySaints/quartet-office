@@ -305,7 +305,8 @@ function serve(){
 /* --------------------------------------------------------------- windows */
 
 function iconFor(){
-  const name = "office.ico";
+  /* Windows embeds an .ico; Linux taskbars and AppImages read the PNG. */
+  const name = process.platform === "win32" ? "office.ico" : "office.png";
   if(app.isPackaged){
     const packed = path.join(process.resourcesPath, "icons", name);
     if(fs.existsSync(packed)) return packed;

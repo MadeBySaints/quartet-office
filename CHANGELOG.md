@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.1.0 — 2026-12-11
+
+### Added
+
+- Linux source build: `npm run package:linux` makes an x64 AppImage with the
+  512 px PNG icon, `build.sh` runs the full source build on Linux, and the
+  window icon falls back to PNG off Windows. Windows stays the supported
+  platform; Linux has no installer, Start Menu entry or file associations.
+- `.github/workflows/linux.yml` builds the AppImage on a clean Ubuntu runner and
+  uploads it as an artifact.
+
+### Notes
+
+- Windows 10/11 x64 stays the supported platform. The Linux build is a source
+  build: one AppImage, no installer, Start Menu entry or file associations.
+- The Windows targets, the storage format and the app features are unchanged.
+
 ## 3.0.0 — 2026-12-06
 
 The first public release of Quartet Office: one local-first Windows app for

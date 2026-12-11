@@ -14,6 +14,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(os.path.dirname(HERE), "assets", "icons")
 MASTER = 768
 SIZES = [16, 24, 32, 48, 64, 128, 256]
+# Linux packages read one square PNG; AppImage tooling asks for at least 512 px.
+PNG_SIZE = 512
 
 ACCENTS = {
     "office": "#0f172a",
@@ -211,15 +213,16 @@ def main():
         images = []
         for size in SIZES:
             frame = downsample(master, MASTER // size)
-            data = png_bytes(frame)
-            images.append((size, data))
-            if size == 256:
-                with open(os.path.join(OUT, app + ".png"), "wb") as handle:
-                    handle.write(data)
+            images.append((size, png_bytes(frame)))
         with open(os.path.join(OUT, app + ".ico"), "wb") as handle:
             handle.write(ico_bytes(images))
+        # The PNG is its own 512 px render: an .ico entry cannot hold more than
+        # 256 px reliably, and the Linux packages need the larger square.
+        with open(os.path.join(OUT, app + ".png"), "wb") as handle:
+            handle.write(png_bytes(paint(app, PNG_SIZE)))
         print("wrote assets/icons/" + app + ".ico (" +
-              ", ".join(str(s) for s in SIZES) + ") and " + app + ".png")
+              ", ".join(str(s) for s in SIZES) + ") and " + app + ".png (" +
+              str(PNG_SIZE) + " px)")
 
 
 if __name__ == "__main__":

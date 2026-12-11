@@ -1,6 +1,6 @@
 # Quartet Office
 
-**Docs, Sheets, Slides and Photos in one local-first Windows desktop app.**
+**Docs, Sheets, Slides and Photos in one local-first desktop app.**
 
 Quartet Office is a small office suite built around a single window and a single
 local profile. There is no account, no cloud sync and no telemetry. Documents,
@@ -13,9 +13,9 @@ export or share them.
 
 > [!IMPORTANT]
 > Quartet Office is distributed as **source code**, not as a prebuilt download.
-> Clone or download the source, then double-click **`build.cmd`**. The script
-> installs the build dependencies, tests the app and builds both Windows outputs
-> locally. Nothing is code-signed, and no prebuilt binary is published.
+> On Windows, double-click **`build.cmd`**. On Linux, run **`./build.sh`**. The
+> script installs the build dependencies, tests the app and builds the local
+> outputs. Nothing is code-signed, and no prebuilt binary is published.
 
 ## Screenshots
 
@@ -77,17 +77,20 @@ endpoint you configure. There is no bundled key, relay or analytics service.
 
 ## Build it yourself
 
-There are **no prebuilt downloads**. The source is the distribution. Build it on
-your own Windows PC with one double-click; the detailed guide is
+There are **no prebuilt downloads**. The source is the distribution. Windows is
+the supported platform; Linux x64 is a source build. The detailed guide is
 [BUILDING.md](BUILDING.md).
 
 ### What you need
 
-- Windows 10 or Windows 11, 64-bit.
-- Internet access for the first build (npm packages, Electron and NSIS).
+- Windows 10 or Windows 11, 64-bit, **or** Linux x64.
+- Internet access for the first build (npm packages, Electron and NSIS on
+  Windows).
 - About 1 GB free for dependencies and output.
-- No Node.js install required: `build.cmd` uses Node 20+ if present, otherwise
-  downloads a private Node 22 runtime into `.build/` and verifies its SHA-256.
+- On Windows, no Node.js install is required: `build.cmd` uses Node 20+ if
+  present, otherwise downloads a private Node 22 runtime into `.build/` and
+  verifies its SHA-256.
+- On Linux, install Node.js 20+ and npm first.
 - No Git required; no administrator rights.
 
 ### Double-click build
@@ -100,9 +103,28 @@ your own Windows PC with one double-click; the detailed guide is
    that Windows marks as blocked, right-click it → **Properties** → **Unblock**
    before extracting; the build script is otherwise still a downloaded file.
 2. Open the source folder and double-click **`build.cmd`**.
-3. Wait while it installs the lockfile dependencies, runs the 101-test suite and
+3. Wait while it installs the lockfile dependencies, runs the 103-test suite and
    builds both outputs. The first build usually takes 5–10 minutes.
 4. The console prints the paths and offers to open the build folder.
+
+### Build on Linux
+
+Linux has a script instead of a double-click file:
+
+```bash
+git clone https://github.com/MadeBySaints/quartet-office.git
+cd quartet-office
+chmod +x build.sh
+./build.sh
+```
+
+It runs the same steps as the Windows builder and writes one AppImage. Linux
+needs FUSE to run an AppImage; if FUSE is missing, start it with
+`--appimage-extract-and-run`. There is no installer, Start Menu entry or file
+association on Linux: run the AppImage from where you keep it, and open files
+from inside the app. Connector credentials need a system keyring (`libsecret` or
+`gnome-keyring`); without one, Quartet reports that saving failed instead of
+writing the credential in plain text.
 
 ### Build outputs
 
@@ -110,11 +132,15 @@ your own Windows PC with one double-click; the detailed guide is
 | --- | --- |
 | `dist\office\Quartet Office.exe` | Portable app; no installer |
 | `dist\office\win-unpacked\Quartet Office.exe` | Unpacked app |
-| `dist\installers\office\Quartet Office Setup 3.0.0.exe` | Per-user installer with Start Menu and optional Open With entries |
+| `dist\installers\office\Quartet Office Setup 3.1.0.exe` | Per-user installer with Start Menu and optional Open With entries |
+
+| `dist/linux/quartet-office-3.1.0-x64.AppImage` | Linux source build; no installer |
+| `dist/linux/linux-unpacked/quartet-office` | Unpacked Linux app (console output works here) |
 
 The installer never takes over your default document handler and keeps
 `%APPDATA%\Quartet Office` on uninstall. The portable and installed builds share
-the same profile.
+the same profile. The Linux AppImage is a source build: no installer, no Start
+Menu entry and no Open With entries.
 
 ### Why build from source?
 
@@ -141,9 +167,13 @@ folder. Back it up from the rail before a major change if the files matter.
 | Connector credentials | `%APPDATA%\Quartet Office\connectors.json` — an OS-encrypted `safeStorage`/DPAPI envelope |
 | Full JSON backup | Rail → **Back up** (downloads one file) |
 
-Connector credentials are encrypted at rest with the Windows user account. They
-are not included in automatic backups or the JSON backup. A copied profile or a
-different Windows account cannot decrypt them; re-enter the credential there.
+On Linux the profile is `~/.config/Quartet Office`; `photos/`, `backups/`,
+`versions/` and `connectors.json` sit under it in the same way.
+
+Connector credentials are encrypted at rest with your OS user account (DPAPI on
+Windows, the system keyring on Linux). They are not included in automatic
+backups or the JSON backup. A copied profile or a different OS account cannot
+decrypt them; re-enter the credential there.
 
 ## Privacy and security
 
@@ -167,7 +197,8 @@ opening a public issue with details or credentials.
 Quartet is deliberately a focused local desktop suite, not a replacement for
 every Microsoft Office feature:
 
-- Windows 10/11 x64 only.
+- Windows 10/11 x64 is the supported platform. Linux x64 builds from source as
+  an AppImage, without an installer, Start Menu entry or file associations.
 - Builds are **unsigned**. Building locally normally avoids the downloaded-file
   SmartScreen warning, but Windows Smart App Control and antivirus products can
   still warn. See [docs/SIGNING.md](docs/SIGNING.md) if you ever want a
@@ -191,6 +222,7 @@ npm ci                  # install the lockfile exactly (or double-click build.cm
 npm start              # run the app with one window
 npm test               # node:test: ZIP/DOCX/PPTX/formula/migration/path/package tests
 npm run package        # build the portable executable in dist/office/
+npm run package:linux  # build the Linux x64 AppImage in dist/linux/
 npm run installer      # build the per-user NSIS setup in dist/installers/office/
 ```
 
@@ -216,8 +248,9 @@ Use the **Report an issue** link in the app's rail, or open the
 [issue chooser](https://github.com/MadeBySaints/quartet-office/issues/new/choose).
 Please include:
 
-- the Quartet Office version (currently **3.0.0**),
-- Windows version and whether you used `build.cmd` or a manual build,
+- the Quartet Office version (currently **3.1.0**),
+- your OS and version, and whether you used `build.cmd`, `build.sh` or a manual
+  build,
 - clear steps to reproduce, expected and actual behavior,
 - a screenshot or a minimal sample file when it is safe to share.
 

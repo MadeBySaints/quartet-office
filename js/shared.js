@@ -1628,7 +1628,7 @@ window.App = (function(){
     versions: Versions,
     bundles: { export: bundleExport, import: bundleImport },
     pdf,
-    version: "3.0.0",
+    version: "3.1.0",
     backstage: { open: openBackstage, close: closeBackstage },
     ribbonTab,
     desktop: DESKTOP

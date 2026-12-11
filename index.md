@@ -3,8 +3,9 @@
 Where everything lives. Architecture and reasoning are in `wiki.md`; rules and
 commands in `AGENTS.md`.
 
-Last verified: 2026-12-06 · v3.0.0 · one app with Docs/Sheets/Slides/Photos tabs,
-shell navigation guard, contained asset
+Last verified: 2026-12-11 · v3.1.0 · one app with Docs/Sheets/Slides/Photos tabs
+(Windows supported; Linux x64 is a source-built AppImage), shell navigation
+guard, contained asset
 protocol, CSP and honest save-failure state, storage meter, keyboard baseline,
 CI checks (including a clean-runner installer acceptance), undo/redo, growable
 sheets, merges/formats, NSIS installer target,
@@ -27,16 +28,17 @@ Quartet Office/
 │                             sorter, File backstage, command palette, toast
 ├─ presenter.html             Standalone presenter window (current/next/notes/timer)
 ├─ styles.css                 All styles
-├─ package.json               Scripts, Electron/electron-builder dev deps, v3.0.0
+├─ package.json               Scripts, Electron/electron-builder dev deps, v3.1.0
 ├─ package-lock.json
 ├─ AGENTS.md · index.md · wiki.md
-├─ README.md · BUILDING.md · build.cmd · build.ps1 · LICENSE · THIRD_PARTY_NOTICES.md · SECURITY.md · CONTRIBUTING.md · CHANGELOG.md
+├─ README.md · BUILDING.md · build.cmd · build.ps1 · build.sh · LICENSE · THIRD_PARTY_NOTICES.md · SECURITY.md · CONTRIBUTING.md · CHANGELOG.md
 ├─ docs/screenshots/          Seeded live screenshots used by README.md
 ├─ docs/SIGNING.md            Windows signing options, current prices and the unsigned-release runbook
 ├─ js/                        Renderer (no build step, loaded in order by index.html)
-├─ test/*.test.js             node:test suites: 101 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, single-app packaging, source build, release docs, installer CI
+├─ test/*.test.js             node:test suites: 103 tests — ZIP, DOCX, PPTX, 60 formulas, migration, paths, single-app packaging, source build, release docs, installer and Linux CI
 ├─ .github/workflows/checks.yml  CI: syntax, tests, portable artifact
 ├─ .github/workflows/installers.yml  CI: the installer on a clean runner; marks the installer card
+├─ .github/workflows/linux.yml  CI: the Linux AppImage on a clean Ubuntu runner
 ├─ vendor/fabric.min.js       Fabric.js 7.4.0 UMD (MIT) — Photos canvas engine
 ├─ vendor/fabric.LICENSE      Fabric.js MIT licence (must ship with the bundle)
 ├─ desktop/                   Electron main process + preload + build tooling
@@ -89,10 +91,11 @@ and precede any import/export.
 | `desktop/smoke-slides.js` | Self-contained renderer probe for the Slides cards (layout overrides, tables, PPTX timing/table XML, themed grouped import); the presenter and PDF probes live in `desktop/main.js` |
 | `desktop/main.js` | Window host. `quartet://` privileged protocol serving the project root, MIME table, per-app `BrowserWindow`s with icon and title, menu (Ctrl+0..4), `quartet:open-app` / `quartet:open-file` IPC, command-line document opening (`quartet:open-associated` for `.docx`/`.xlsx`/`.pptx`), packaged identity from `resources/quartet-app.json`, shared `userData`, single-instance lock + `second-instance` forwarding, automatic-backup IPC (`quartet:backup-save/list/read`), photo-project IPC (`quartet:photo-save/list/read/remove/prune/pin`, ten unpinned plus pinned in `<userData>\photos`), connector IPC (`quartet:connector-*`, `quartet:discord-*`; secret in the OS-encrypted `<userData>\connectors.json` envelope), document import IPC (`quartet:xlsx-pick`, `quartet:pptx-pick`, `quartet:pdf-import`), presenter IPC (`quartet:presenter-open/close`), mail IPC (`quartet:mail-*`, a `net`/`tls` SMTP client), `--smoke` harness and the `--smoke-connectors-restart` two-launch check |
 | `desktop/preload.js` | `contextBridge` → `window.desktop = { isDesktop, platform, openApp(app, fileId), onOpenFile(cb), onOpenAssociated(cb), backups, photos, connectors, hooks, mail, presenter, pdf, xlsx, pptx, versions }` — no Node beyond these |
-| `desktop/package-config.js` | One `APP` / `FILES` / `ASSOCIATIONS` manifest shared by both Windows targets, so the portable and installer builds cannot drift |
+| `desktop/package-config.js` | One `APP` / `FILES` / `ASSOCIATIONS` manifest shared by every target, so the portable, installer and Linux builds cannot drift |
 | `desktop/capture-readme.js` | Development-only screenshot run: seeds a scratch profile with a document, workbook, deck and photo, then captures `docs/screenshots/*.png` through the real renderer |
 | `desktop/package-apps.js` | Builds the one portable exe into `dist/office/`; `win.icon`; `extraResources` (icons); the shared `files` list for the asar |
 | `desktop/package-installers.js` | Builds the per-user NSIS setup into `dist/installers/office/`: assisted install, "Quartet Office" Start Menu entry, uninstaller, Open With-only entries for `.docx`/`.xlsx`/`.pptx` on the one exe (`build/assoc-office.nsh`) |
+| `desktop/package-linux.js` | Builds the Linux x64 AppImage into `dist/linux/` with `linux.icon` = the 512 px PNG, `executableName: quartet-office` and PNG-only extra resources; no associations or shortcuts |
 | `desktop/make-shortcuts.ps1` | Copies the exe and `office.ico` to `%LOCALAPPDATA%\Programs\Quartet Office`, writes the `Quartet Office` Desktop shortcut, removes retired per-app and ZapChat/Teams entries |
 | `desktop/verify-installers.ps1` | CI-only clean-runner acceptance: refuses a dirty profile (process, profile, Start Menu group, desktop shortcut, ProgIDs), silently installs the setup, launches its real Start Menu shortcut (scanning every same-named Electron process for the window owner and checking its exe), verifies the three association commands, uninstalls (both shortcuts, Open With entries, empty Start Menu group), and checks a `%APPDATA%\Quartet Office` sentinel |
 | `desktop/verify-upgrade.ps1` | CI-only 2.4.1 upgrade fixture: creates five stub uninstall keys plus a 3.0 decoy, runs the real setup through the interactive cleanup page (UI Automation asserts the checked box) and `/S`, and checks the stubs received `/KEEP_APP_DATA`, the decoy never ran, the Open With entries survive, and the fixture profile sentinel remains |
@@ -106,7 +109,7 @@ and precede any import/export.
 | `build/assoc-office.nsh` | Installer macros that add all three native formats to the Open With list pointing at the one exe, and remove them on uninstall; the user's default handler is never changed |
 | `build/make-icons.py` | Draws the five icons from shapes; writes to `assets/icons/` |
 | `assets/icons/<key>.ico` | 16/24/32/48/64/128/256 px icon — embedded in the exe, shipped to the window and used by the shortcuts |
-| `assets/icons/<key>.png` | 256 px preview copy |
+| `assets/icons/<key>.png` | 512 px PNG render — the Linux package icon and the off-Windows window icon |
 
 Keys: `office`, `docs`, `sheets`, `slides`, `photos` (labels: Office, Docs, Sheets, Slides, Photos).
 
@@ -120,8 +123,12 @@ dist/office/win-unpacked/           unpacked build (stdout works here; used by -
   resources/icons/*.ico             unpacked icons (nativeImage can't read asar)
 dist/office/builder-*.yml           electron-builder metadata
 dist/installers/office/
-  Quartet Office Setup 3.0.0.exe    per-user NSIS installer
+  Quartet Office Setup 3.1.0.exe    per-user NSIS installer
   builder-debug.yml                 generated script (associations + shortcuts)
+dist/linux/quartet-office-3.1.0-x64.AppImage   Linux source build
+dist/linux/linux-unpacked/quartet-office       unpacked Linux app (stdout works here)
+  resources/app.asar                the same renderer + main process
+  resources/icons/*.png             the 512 px icon
 ```
 
 Installed copy (what the shortcut runs):
@@ -160,6 +167,9 @@ still works, it just cannot reopen yesterday's photo.
 | Connector credentials (BYOC) | `%APPDATA%\Quartet Office\connectors.json` — OS-encrypted `safeStorage` envelope (DPAPI on Windows), mode 0600; legacy plaintext migrates on first read; written only by `desktop/main.js`; never included in a backup |
 | Version snapshots (last 10 per file) | `%APPDATA%\Quartet Office\versions\<file id>\<timestamp>.json` — written through IPC at most every 5 minutes; restore from File → Version history |
 | Restore | Rail → **Restore** → pick that JSON (replaces everything) |
+
+On Linux the same profile is `~/.config/Quartet Office`, with `photos/`,
+`backups/`, `versions/` and `connectors.json` under it.
 
 The one app deliberately resolves to this one profile, so a file made in Docs
 is listed in the Sheets and Slides tabs too. Photos is the exception: its
@@ -248,7 +258,7 @@ Backups contain `{ app: "quartet-office", version: 2, files: [{ meta, data }] }`
 
 <!-- lore:start -->
 <!-- lore:managed -->
-_Generated by Lore on 7 Dec 2026 · 60 files · 27828 lines_
+_Generated by Lore on 9 Dec 2026 · 60 files · 27827 lines_
 
 ## Start here
 
@@ -274,11 +284,11 @@ _Generated by Lore on 7 Dec 2026 · 60 files · 27828 lines_
 ## Git
 
 - Branch `main`
+- `c438e71` Document the verified source distribution and refresh the index · 7 Dec 2026
 - `c7d9fb5` Record the clean source-ZIP build verification · 6 Dec 2026
 - `c062256` Record source-only signing status and refresh the index · 6 Dec 2026
 - `76597f5` Ship source-only builds with a double-click builder · 6 Dec 2026
 - `4163945` Refresh the generated project index · 6 Dec 2026
-- `51927cc` Match README downloads to release asset names · 6 Dec 2026
 
 ## Languages
 
@@ -291,7 +301,7 @@ _Generated by Lore on 7 Dec 2026 · 60 files · 27828 lines_
 
 ## Layout
 
-- `root files` — 20 files, 8121 lines
+- `root files` — 20 files, 8120 lines
 - `js/` — 16 files, 13883 lines
 - `desktop/` — 12 files, 4745 lines
 - `test/` — 7 files, 710 lines
@@ -300,16 +310,15 @@ _Generated by Lore on 7 Dec 2026 · 60 files · 27828 lines_
 
 ## Recently changed
 
-- `BUILDING.md` — yesterday
-- `docs/SIGNING.md` — yesterday
-- `.gitignore` — yesterday
-- `CHANGELOG.md` — today
-- `CONTRIBUTING.md` — yesterday
-- `README.md` — yesterday
-- `build.cmd` — yesterday
-- `build.ps1` — yesterday
-- `desktop/package-config.js` — yesterday
-- `test/package.test.js` — yesterday
+- `CHANGELOG.md` — 7 Dec 2026
+- `CLAUDE.md` — 5 Dec 2026
+- `GEMINI.md` — 5 Dec 2026
+- `BUILDING.md` — 6 Dec 2026
+- `docs/SIGNING.md` — 6 Dec 2026
+- `.gitignore` — 6 Dec 2026
+- `CONTRIBUTING.md` — 6 Dec 2026
+- `README.md` — 6 Dec 2026
+- `build.cmd` — 6 Dec 2026
 
 ## Sessions
 

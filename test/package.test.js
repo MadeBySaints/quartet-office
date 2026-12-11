@@ -16,8 +16,8 @@ test("both Windows targets build the one Quartet Office app", () => {
 
   const manifest = require("../package.json");
   assert.deepEqual(Object.keys(manifest.scripts).sort(),
-    ["installer", "package", "shortcuts", "start", "test"]);
-  assert.equal(manifest.version, "3.0.0");
+    ["installer", "package", "package:linux", "shortcuts", "start", "test"]);
+  assert.equal(manifest.version, "3.1.0");
 });
 
 test("the shared manifest keeps the presenter and both smoke probes", () => {
@@ -85,7 +85,7 @@ test("the installer registers Open With entries on the one exe and removes them"
 });
 
 test("the builders share one manifest and never publish from CI", () => {
-  ["package-apps.js", "package-installers.js"].forEach(file => {
+  ["package-apps.js", "package-installers.js", "package-linux.js"].forEach(file => {
     const source = fs.readFileSync(path.join(ROOT, "desktop", file), "utf8");
     assert.match(source, /require\("\.\/package-config\.js"\)/);
     assert.match(source, /files: FILES/);
@@ -96,6 +96,20 @@ test("the builders share one manifest and never publish from CI", () => {
   assert.doesNotMatch(installers, /fileAssociations\s*:/);
   assert.match(installers, /include: "build\/assoc-office\.nsh"/);
   assert.match(installers, /shortcutName: APP\.name/);
+
+  const linux = fs.readFileSync(path.join(ROOT, "desktop", "package-linux.js"), "utf8");
+  assert.match(linux, /Platform\.LINUX\.createTarget\(\["AppImage"\], Arch\.x64\)/,
+    "the Linux target must be an x64 AppImage");
+  assert.match(linux, /icon: "assets\/icons\/" \+ APP\.key \+ "\.png"/,
+    "the Linux package must use the PNG icon");
+  assert.match(linux, /output: path\.join\(ROOT, "dist", "linux"\)/);
+  assert.doesNotMatch(linux, /ASSOCIATIONS/, "Linux has no file association registration");
+});
+
+test("the window icon uses the PNG off Windows", () => {
+  const main = fs.readFileSync(path.join(ROOT, "desktop", "main.js"), "utf8");
+  assert.match(main, /process\.platform === "win32" \? "office\.ico" : "office\.png"/,
+    "the window icon must fall back to the 512 px PNG on Linux");
 });
 
 test("the shell keeps every program behind one tabbed window", () => {
@@ -180,11 +194,25 @@ test("the source build is a double-click script with no signing step", () => {
   assert.match(script, /@\("run", "installer"\)/);
   assert.doesNotMatch(script, /signtool/i, "the source build must not sign");
 
+  const linuxScript = fs.readFileSync(path.join(ROOT, "build.sh"), "utf8");
+  assert.match(linuxScript, /npm ci --no-audit --no-fund/);
+  assert.match(linuxScript, /npm test/);
+  assert.match(linuxScript, /npm run package:linux/);
+  assert.doesNotMatch(linuxScript, /signtool/i, "the Linux build must not sign");
+
   const guide = fs.readFileSync(path.join(ROOT, "BUILDING.md"), "utf8");
   assert.match(guide, /build\.cmd/);
   assert.match(guide, /Node\.js 20/);
   assert.match(guide, /SmartScreen/);
   assert.match(fs.readFileSync(path.join(ROOT, "README.md"), "utf8"), /Build it yourself/);
+});
+
+test("the Linux workflow builds the AppImage on a clean runner", () => {
+  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "linux.yml"), "utf8");
+  assert.match(workflow, /runs-on: ubuntu-latest/);
+  assert.match(workflow, /npm run package:linux/);
+  assert.match(workflow, /quartet-office-linux-appimage/);
+  assert.match(workflow, /if-no-files-found: error/);
 });
 
 test("the clean-runner workflow verifies the installer and marks the card", () => {

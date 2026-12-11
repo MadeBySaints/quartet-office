@@ -3,7 +3,7 @@
 Read this first in a new session. `index.md` maps every file and every place data
 lives; `wiki.md` explains how the pieces fit together and how to verify a change.
 
-Last verified: 2026-12-07 · app version 3.0.0 · one window with Docs, Sheets,
+Last verified: 2026-12-11 · app version 3.1.0 · one window with Docs, Sheets,
 Slides and Photos tabs · a hardened shell (CSP, navigation
 guard, IPC sender check), theme switching, ribbon tabs, a startup that resumes
 the last program tab (or pins Docs), command palette and global file search, Docs find & replace (options and all-document
@@ -21,7 +21,8 @@ tabs, saved and pinned projects, non-destructive crop/resize, batch export,
 groups/masks/blends, curves/levels, annotation/redaction and Docs/Slides hand-off) and BYOC
 Discord, Slack, Teams and Email (SMTP) connectors in place. The source-only
 distribution is verified: the published v3.0.0 ZIP builds with `build.cmd` on a
-clean profile with no Node installed.
+clean profile with no Node installed. Windows is the supported platform; Linux
+x64 builds from source to an AppImage with `build.sh`.
 
 ## What this is
 
@@ -128,16 +129,19 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | Page ↔ shell API | `desktop/preload.js` |
 | Build script (portable) | `desktop/package-apps.js` |
 | Build script (NSIS installer) | `desktop/package-installers.js` |
+| Build script (Linux AppImage) | `desktop/package-linux.js`, `build.sh` |
 | Install + desktop shortcuts | `desktop/make-shortcuts.ps1` |
 | Icons (generated from code) | `build/make-icons.py` → `assets/icons/` |
 
 ## Commands
 
 ```bash
-npm test                  # node:test — 101 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, single-app packaging, release docs and installer CI
+npm test                  # node:test — 103 tests: ZIP, DOCX, PPTX, 60 formula cases, migration, path containment, packaging, release docs and installer/Linux CI
 npm start                 # the app: one window with program tabs
 build.cmd                 # double-click source build: Node bootstrap, npm ci, tests, portable + installer
+build.sh                  # Linux source build: system Node 20+, npm ci, tests, AppImage
 npm run package           # build the portable exe (~2 min)
+npm run package:linux     # build the Linux x64 AppImage (~2 min)
 npm run installer         # build the per-user NSIS installer (~3 min)
 npm run shortcuts         # copy the build to %LOCALAPPDATA%\Programs + rewrite the Desktop shortcut
 python build/make-icons.py   # redraw the icons (run before packaging if changed)
@@ -151,6 +155,10 @@ through both the interactive cleanup page and `/S`; each path must leave one
 Start Menu shortcut and one desktop shortcut pointing at the installed exe), then
 `desktop/verify-installers.ps1`, and marks the BoardHydra installer card
 complete on a green `main` run.
+
+`.github/workflows/linux.yml` builds the AppImage on `ubuntu-latest` and uploads
+it; the Windows `checks` job still owns the end-to-end `--smoke` run, so the
+Linux job is a packaging check.
 
 `.github/workflows/checks.yml` builds the portable and runs `--smoke`; the smoke
 also seeds a nested scratch `connectors.json` with plaintext, launches the
@@ -342,10 +350,19 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   cleared, uninstall the old apps **before** v3: they still own the shared
   ProgIDs and would clear v3's Open With entries.
 - **Distribution is source-only.** `build.cmd` + `build.ps1` build the portable
-  and installer locally; the release assets are not published. The outputs are
-  still unsigned, but they have no downloaded-file mark, so SmartScreen's usual
-  download warning is normally avoided. Antivirus and Smart App Control can
-  still warn; never claim every warning is gone.
+  and installer locally; `build.sh` + `package:linux` build the AppImage. The
+  release assets are not published. The outputs are still unsigned, but they
+  have no downloaded-file mark, so SmartScreen's usual download warning is
+  normally avoided. Antivirus and Smart App Control can still warn; never claim
+  every warning is gone.
+- **Linux is a source build, not an installer target.** `desktop/package-linux.js`
+  makes one x64 AppImage in `dist/linux/` with `linux.icon` = the 512 px
+  `assets/icons/office.png`. It ships PNG icons only, registers no file
+  associations and has no Start Menu entry or uninstaller. `iconFor()` follows
+  `process.platform` (`office.ico` on Windows, `office.png` elsewhere), so both
+  files must exist wherever it looks. `build.sh` needs the system Node 20+; it
+  does not download a private runtime. `safeStorage` needs a keyring on Linux
+  and saving a credential fails cleanly when it is missing.
 - **Page `<title>` overrides the window title**, so `js/shared.js` names the
   one window "Quartet Office" explicitly; opening a file does not rename it.
 - The exe is ~106 MB (a full Electron runtime). The installed app is ~106 MB.
