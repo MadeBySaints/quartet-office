@@ -9,7 +9,8 @@ a CSP and sender-checked IPC, undo/redo, growable sheets with merges,
 number formats, named ranges and styled XLSX import/export, DOCX import and
 DOCX/PPTX/PDF export, Docs safe links/image budget/table tools/find options,
 PPTX import with themes/layouts/group transforms, a per-layout deck master,
-editable slide tables, a presenter window, PDF/image slides, per-element builds
+editable slide tables, a presenter window, editable PDF text and picture import
+with a page-image fallback, per-element builds
 and PPTX timing, per-file version history, search across every file, the
 Fabric.js Photos editor with tabs, saved projects and annotation, and BYOC
 connectors (Discord, Slack/Teams/generic webhooks and SMTP email) in place.
@@ -677,11 +678,19 @@ windows share `BroadcastChannel("quartet-present")`: the audience posts
 the presenter posts `next`, `prev`, `end` or `presenter-closed`. Closing either
 window ends the show; the presenter never writes the deck.
 
-**PDF and image slides.** `PDF pages` calls `quartet:pdf-import`; the shell
-reads the chosen PDF, parses its page count/MediaBox, captures each page from a
-hidden `BrowserWindow` with Chromium's PDF viewer, and returns PNG data URLs.
-The renderer creates a new blank-layout deck with one full-bleed image per page
-in order. `Images` imports image files the same way. The source PDF is only read.
+**PDF text, pictures and page images.** `PDF pages` first opens a PDF through
+`App.importers` and `js/formats/pdf.js`. The reader expands an xref table or
+stream, the page tree, Flate content streams, fonts (ToUnicode CMap, otherwise
+WinAnsi) and image XObjects. Text runs become the slide title and body, which
+stay editable; pictures keep their page geometry; painted paths become one SVG
+layer behind the text. An encrypted PDF is refused. A scanned page has no text,
+so its picture is the slide; if the file cannot be read at all, the button falls
+back to `quartet:pdf-import`, which captures each page from a hidden
+`BrowserWindow` with Chromium's PDF viewer into a full-bleed PNG. `Images`
+imports image files the same way. The source PDF is only read. Limits: complex
+fonts fall back to WinAnsi, forms and annotations are not separate objects,
+inline images are skipped, and a two-column page reads in line order rather
+than column order.
 
 **Public issue reporting.** The rail's `Report an issue` link calls the existing
 sender-checked `quartet:open-external` IPC with the GitHub `issues/new` URL. It
@@ -732,7 +741,8 @@ skipped chart; `SMOKE_SLIDES` with `titleBg:"#123456"`, `contentBg:"#ffffff"`,
 `tableXml:true`, `titleBgXml:true`, `xmlErrors:0`, `importImages:3`,
 `importPos.x≈12`; `SMOKE_PRESENTER` with `before.title:"Opening"`,
 `before.next:"Closing"`, `before.notes:"Speaker note one"`,
-`after.title:"Closing"`, `audience.slides:1`; `SMOKE_PDF` with `pages:5`,
+`after.title:"Closing"`, `audience.slides:1`; `SMOKE_PDF` with `pages:5`, `editable:true`
+(or `fullBleed:true` when the fallback ran), `fallbackPages:5` and `fallbackPngs:true`,
 `fullBleed:true`, `blank:true`, `pngs:true`; `SMOKE_PERF` with `cells:24000`,
 `openMs<300`, `typeMs<50` and `lastRow:"Row 400"`; `SMOKE_DOCS` with
 `linkSanitized:true`,

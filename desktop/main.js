@@ -1636,7 +1636,9 @@ async function runSmoke(win){
   console.log("SMOKE_PRESENTER " + JSON.stringify(presenter));
 
   /* PDF import: print a five-page fixture, point the picker at it, then let
-     the renderer's PDF-pages button turn it into five image slides. */
+     the renderer's PDF-pages button try the editable reader. A scan or an
+     unreadable file must still fall back to Chromium's page images, so the
+     probe accepts either result and checks the image path separately. */
   let pdfImport = null;
   if(slideCards && slideCards.deckId){
     let printWin = null;
@@ -1676,13 +1678,30 @@ async function runSmoke(win){
         return {
           pages: slides.length,
           name: (App.Files.meta(id) || {}).name || "",
-          fullBleed: slides.every(function(s){ return s.images && s.images.length === 1 &&
+          text: slides.filter(function(s){ return String(s.title || "").trim() || String(s.body || "").trim(); }).length,
+          fullBleed: slides.length > 0 && slides.every(function(s){ return s.images && s.images.length === 1 &&
             s.images[0].x === 0 && s.images[0].y === 0 && s.images[0].w === 100 && s.images[0].h === 100; }),
-          blank: slides.every(function(s){ return s.layout === "blank"; }),
-          pngs: slides.every(function(s){ return /^data:image\\/png;base64,/.test(s.images[0].src); })
+          blank: slides.length > 0 && slides.every(function(s){ return s.layout === "blank"; }),
+          pngs: slides.length > 0 && slides.every(function(s){ return s.images && s.images[0] &&
+            String(s.images[0].src).indexOf("data:image/png;base64,") === 0; })
         };
       })()`);
-      pdfImport = info;
+      const fallback = await win.webContents.executeJavaScript(`(function(){
+        return window.desktop.pdf.importPages().then(function(res){
+          var pages = res && res.pages ? res.pages : [];
+          return {
+            pages: pages.length,
+            pngs: pages.length > 0 && pages.every(function(src){
+              return String(src).indexOf("data:image/png;base64,") === 0;
+            })
+          };
+        });
+      })()`);
+      pdfImport = Object.assign(info, {
+        editable: info.text > 0,
+        fallbackPages: fallback.pages,
+        fallbackPngs: fallback.pngs
+      });
     } catch(e){
       console.log("SMOKE_PDF_FAIL " + (e && e.stack ? e.stack : e));
     } finally {
@@ -1742,8 +1761,10 @@ async function runSmoke(win){
     presenter.after.title === "Closing" && presenter.after.notes === "Speaker note two" &&
     presenter.audience.title === "Closing" && presenter.audience.slides === 1 &&
     presenter.audience.on === true &&
-    !!pdfImport && pdfImport.pages === 5 && pdfImport.fullBleed === true &&
-    pdfImport.blank === true && pdfImport.pngs === true &&
+    !!pdfImport && pdfImport.pages === 5 &&
+    ((pdfImport.fullBleed === true && pdfImport.blank === true && pdfImport.pngs === true) ||
+      pdfImport.editable === true) &&
+    pdfImport.fallbackPages === 5 && pdfImport.fallbackPngs === true &&
     !!growth && growth.before === 480 && growth.after === 900 &&
     growth.undone === "1" && growth.redone === "42" &&
     growth.goneAfterRemove === 0 && growth.backAfterUndo === 1 &&

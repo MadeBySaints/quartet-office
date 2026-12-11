@@ -12,6 +12,11 @@
 - `test/fixtures/` holds a real DOCX, XLSX, PPTX, CSV, text, HTML and Markdown
   sample. `test/layout.test.js` checks that headings, bold runs, tables,
   pictures, frozen panes, merges, slide titles and CSV quotes survive the trip.
+- Slides can import a PDF as editable text. A dependency-free reader expands
+  the cross-reference table or stream, the page tree, Flate content streams and
+  fonts (ToUnicode or WinAnsi), then puts the text in the slide title and body,
+  pictures in free-placed layers and painted paths in one vector layer. Encrypted
+  PDFs are refused; scanned or unreadable pages still fall back to page images.
 
 ## 3.1.0 — 2026-12-11
 
