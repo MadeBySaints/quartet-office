@@ -187,7 +187,10 @@
 
   function importPpt(ctx){
     const A = root && root.App;
-    const parsed = readPpt(ctx.entries);
+    /* A .ppt is not a ZIP, so the picker hands over raw bytes. Tests and a
+       container-aware caller may pass the streams directly. */
+    const entries = ctx.entries && ctx.entries["PowerPoint Document"] ? ctx.entries : readContainer(ctx.bytes);
+    const parsed = readPpt(entries);
     const meta = A.files.create("deck", labelOf(ctx.name), {
       accent: "#f2c35b",
       theme: "crown",

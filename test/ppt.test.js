@@ -66,6 +66,15 @@ test("the importers entry opens a .ppt and a .pps as a deck", async () => {
   assert.match(calls.toasts[calls.toasts.length - 1], /2 slides/);
 });
 
+test("the raw bytes from the picker are split into streams", async () => {
+  const bytes = new Uint8Array(fs.readFileSync(path.join(__dirname, "fixtures", "sample.ppt")));
+  const meta = await Importers.find("slides", "ppt").run(Importers.context({
+    ok: true, name: "bytes.ppt", ext: "ppt", zip: false, bytes
+  }));
+  assert.equal(meta.id, "fixture-deck");
+  assert.equal(calls.created.data.slides.length, 2);
+});
+
 test("a deck with no text is refused instead of saved empty", () => {
   assert.throws(() => Ppt.read({ "PowerPoint Document": new Uint8Array(16) }), /no readable text slides/);
 });

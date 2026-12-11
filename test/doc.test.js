@@ -77,6 +77,17 @@ test("the importers entry opens a .doc and a .dot through Docs", async () => {
   assert.match(calls.toasts[calls.toasts.length - 1], /4 paragraphs/);
 });
 
+test("the raw bytes from the picker are split into streams", async () => {
+  const bytes = new Uint8Array(fs.readFileSync(path.join(__dirname, "fixtures", "sample.doc")));
+  const before = calls.docs.length;
+  const meta = await Importers.find("docs", "doc").run(Importers.context({
+    ok: true, name: "bytes.doc", ext: "doc", zip: false, bytes
+  }));
+  assert.equal(meta.id, "fixture-doc");
+  assert.equal(calls.docs.length, before + 1);
+  assert.match(calls.docs[calls.docs.length - 1].html, /Quarterly Report/);
+});
+
 test("a file without a WordDocument stream fails clearly", () => {
   assert.throws(() => Doc.read({ "0Table": new Uint8Array(32) }), /no Word document stream/);
 });

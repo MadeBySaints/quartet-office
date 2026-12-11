@@ -171,7 +171,10 @@
 
   function importDoc(ctx){
     const A = root && root.App;
-    const parsed = readDoc(ctx.entries);
+    /* A .doc is not a ZIP, so the picker hands over raw bytes. Tests and a
+       container-aware caller may pass the streams directly. */
+    const entries = ctx.entries && ctx.entries.WordDocument ? ctx.entries : readContainer(ctx.bytes);
+    const parsed = readDoc(entries);
     const meta = A.apps.docs.createWith(parsed.html, labelOf(ctx.name));
     const dropped = droppedText(parsed.skipped);
     A.toast("Imported " + parsed.paragraphs + (parsed.paragraphs === 1 ? " paragraph" : " paragraphs") +
