@@ -1043,7 +1043,10 @@
       App.readFile(file).then(text => {
         const name = file.name.replace(/\.[a-z]+$/i, "") || "Imported document";
         const isHtml = /\.html?$/i.test(file.name);
-        const html = isHtml ? sanitize(text) : textToHtml(text);
+        const isMarkdown = /\.(md|markdown)$/i.test(file.name);
+        const html = isHtml ? sanitize(text)
+          : isMarkdown ? App.formats.markdown.toHtml(text)
+          : textToHtml(text);
         const meta = files.create("doc", name, { html });
         open(meta.id);
         toast("Imported " + file.name);
@@ -1106,16 +1109,12 @@
 
   function docTitle(){ return nameEl.value.trim() || titleEl.textContent.trim() || "Document"; }
 
-  $("#doc-export-doc").addEventListener("click", () => {
+  $("#doc-export-md").addEventListener("click", () => {
     saveNow();
-    const html = "<html xmlns:o='urn:schemas-microsoft-com:office:office'" +
-      " xmlns:w='urn:schemas-microsoft-com:office:word'" +
-      " xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'>" +
-      "<title>" + escapeHtml(docTitle()) + "</title>" +
-      "<style>@page{size:A4;margin:2.5cm}body{font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.5}" +
-      "h1{font-size:20pt}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px 9px}</style></head><body>" +
-      "<h1>" + escapeHtml(docTitle()) + "</h1>" + bodyEl.innerHTML + "</body></html>";
-    download(docTitle() + ".doc", html, "application/msword");
+    const body = App.formats.markdown.fromHtml(bodyEl.innerHTML).trim();
+    const text = "# " + docTitle() + (body ? "\n\n" + body : "") + "\n";
+    download(docTitle() + ".md", text, "text/markdown;charset=utf-8");
+    toast("Markdown exported");
   });
 
   $("#doc-export-html").addEventListener("click", () => {

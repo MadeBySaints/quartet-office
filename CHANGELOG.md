@@ -13,9 +13,22 @@
   `.ods`/`.ots` in Sheets and `.odp`/`.otp` in Slides. Text runs, lists,
   tables, pictures, formulas, merges, notes and slide order are kept;
   unsupported objects are counted and named in the toast.
-- `test/fixtures/` holds a real DOCX, XLSX, PPTX, CSV, text, HTML and Markdown
-  sample. `test/layout.test.js` checks that headings, bold runs, tables,
-  pictures, frozen panes, merges, slide titles and CSV quotes survive the trip.
+- Docs opens RTF, Markdown and EPUB through the same *Open file* picker. RTF
+  keeps paragraphs, bold/italic/underline, bullets, numbered items and simple
+  tables; EPUB follows the reading order and brings chapter pictures in under
+  the Docs image budget; a DRM-locked book is refused.
+- Docs exports Markdown (`.md`) and reads it back, so headings, emphasis, code,
+  lists, quotes, tables and links survive the round trip.
+- `test/fixtures/` holds a real DOCX, XLSX, PPTX, CSV, text, HTML, Markdown,
+  ODF, RTF and EPUB sample. `test/layout.test.js` checks that headings, bold
+  runs, tables, pictures, frozen panes, merges, slide titles and CSV quotes
+  survive the trip.
+
+### Removed
+
+- The "Word-compatible page (.doc)" export. It wrote HTML with a `.doc`
+  extension, not a Word document. Word export is the genuine `.docx`; use
+  Markdown for plain interchange.
 
 ## 3.1.0 — 2026-12-11
 
