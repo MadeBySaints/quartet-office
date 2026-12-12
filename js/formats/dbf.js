@@ -9,7 +9,7 @@
     ? require("./legacy-sheets.js")
     : (root.App.formats && root.App.formats.legacySheets);
 
-  const MAX_ROWS = 400;
+  const MAX_ROWS = 10000;
 
   function u16(bytes, at){ return bytes[at] | (bytes[at + 1] << 8); }
   function u32(bytes, at){

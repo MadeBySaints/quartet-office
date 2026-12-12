@@ -5,8 +5,8 @@
      parses its own bytes into { name, cells, style, merges } sheets and calls
      openWorkbook(), which applies the grid ceiling and creates the file. */
 
-  const MAX_ROWS = 400;
-  const MAX_COLS = 60;
+  const MAX_ROWS = 10000;
+  const MAX_COLS = 256;
   const MIN_ROWS = 40;
   const MIN_COLS = 12;
 

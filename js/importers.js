@@ -313,12 +313,12 @@
     run(ctx){
       const A = app();
       const rows = parseCsv(ctx.text(), ctx.ext === "tsv" ? "\t" : ",");
-      const fitRows = Math.max(40, Math.min(400, Math.max(1, rows.length)));
+      const fitRows = Math.max(40, Math.min(10000, Math.max(1, rows.length)));
       const widest = rows.reduce((max, row) => Math.max(max, row.length), 0);
-      const fitCols = Math.max(12, Math.min(60, Math.max(1, widest)));
+      const fitCols = Math.max(12, Math.min(256, Math.max(1, widest)));
       const cells = {};
-      rows.slice(0, 400).forEach((row, r) => {
-        row.slice(0, 60).forEach((value, c) => {
+      rows.slice(0, 10000).forEach((row, r) => {
+        row.slice(0, 256).forEach((value, c) => {
           const text = String(value || "").trim();
           if(text) cells[String.fromCharCode(65 + c) + (r + 1)] = text;
         });

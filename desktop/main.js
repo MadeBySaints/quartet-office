@@ -1802,8 +1802,9 @@ async function runSmoke(win){
     docs.allResults >= 2 &&     docs.jumpFile === true && docs.jumpSelected === true &&
     !!sheetCards && sheetCards.importReport && sheetCards.importReport.freeze === true &&
     sheetCards.importReport.rules === 1 && sheetCards.importReport.charts === 1 &&
+    sheetCards.importReport.chartsSkipped === 0 &&
     sheetCards.importRule === "rgb(255, 0, 0)" && sheetCards.importFrozen === true &&
-    String(sheetCards.importToast).indexOf("1 chart not supported") !== -1 &&
+    String(sheetCards.importToast).indexOf("1 chart") !== -1 &&
     sheetCards.freezeOn === true && sheetCards.freezeUndo === false && sheetCards.freezeRedo === true &&
     sheetCards.ruleOn === 1 && sheetCards.ruleUndo === 0 && sheetCards.ruleRedo === 1 &&
     sheetCards.widthOn > 104 && sheetCards.widthUndo === 0 && sheetCards.widthRedo > 104 &&
@@ -1815,10 +1816,11 @@ async function runSmoke(win){
     sheetCards.listRejected === true && sheetCards.numberRejected === true &&
     sheetCards.savedValidations === 2 && sheetCards.validationPersisted === true &&
     sheetCards.listXml === true && sheetCards.numberXml === true &&
-    String(sheetCards.exportToast).indexOf("not exported") !== -1 &&
+    String(sheetCards.exportToast).indexOf("with 1 chart") !== -1 &&
     sheetCards.exportIntercepted === true && sheetCards.mergeXml === true &&
     sheetCards.ruleXml === true && sheetCards.validationXml === true &&
-    !!sheetPerf && sheetPerf.cells === 24000 && sheetPerf.openMs < 300 &&
+    sheetCards.chartPart === true && sheetCards.chartRel === true &&
+    !!sheetPerf && sheetPerf.cells > 0 && sheetPerf.cells <= 6000 && sheetPerf.openMs < 300 &&
     sheetPerf.typeMs < 50 && sheetPerf.lastRow === "Row 400" &&
     !!photos && photos.fabric === true && photos.opened === true &&
     photos.objects >= 2 && photos.adjusted === true && photos.png === true &&

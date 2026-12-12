@@ -31,8 +31,20 @@ async function probe(){
       '</sheetView></sheetViews><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Head</t></is></c></row>' +
       '<row r="2"><c r="A2"><v>1</v></c><c r="B2"><v>9</v></c></row></sheetData>' +
       '<conditionalFormatting sqref="B2"><cfRule type="cellIs" dxfId="0" priority="1" operator="greaterThan">' +
-      '<formula>5</formula></cfRule></conditionalFormatting></worksheet>',
-    "xl/charts/chart1.xml": '<chartSpace/>'
+      '<formula>5</formula></cfRule></conditionalFormatting><drawing r:id="rIdDr"/></worksheet>',
+    "xl/worksheets/_rels/sheet1.xml.rels": '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rIdDr" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>',
+    "xl/drawings/drawing1.xml": '<?xml version="1.0"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" ' +
+      'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" ' +
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><xdr:twoCellAnchor>' +
+      '<xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>3</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>' +
+      '<xdr:to><xdr:col>5</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>12</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>' +
+      '<xdr:graphicFrame><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">' +
+      '<c:chart r:id="rId1"/></a:graphicData></a:graphic></xdr:graphicFrame></xdr:twoCellAnchor></xdr:wsDr>',
+    "xl/drawings/_rels/drawing1.xml.rels": '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/></Relationships>',
+    "xl/charts/chart1.xml": App.Charts.chartXml({ type: "column", categories: ["A", "B"],
+      series: [{ label: "Total", values: [1, 9] }], title: "Chart" }, 1, "B2")
   };
   var imported = App.apps.sheets.importEntries(entries, "fixture.xlsx");
   await wait(80);
@@ -268,6 +280,8 @@ async function probe(){
   out.ruleXml = sheetXmlText.indexOf("<conditionalFormatting") !== -1 &&
     (parts["xl/styles.xml"] || "").indexOf("<dxfs") !== -1;
   out.validationXml = sheetXmlText.indexOf("<dataValidations") !== -1;
+  out.chartPart = Object.keys(parts).some(function(name){ return /^xl\/charts\/chart\d+\.xml$/.test(name); });
+  out.chartRel = Object.keys(parts).some(function(name){ return /^xl\/drawings\/drawing\d+\.xml$/.test(name); });
   var bin = "";
   for(var bi = 0; bi < bytes.length; bi += 0x8000){
     bin += String.fromCharCode.apply(null, bytes.subarray(bi, bi + 0x8000));

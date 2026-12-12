@@ -165,7 +165,7 @@ test("a CSV file fills cells and respects quotes", async () => {
   assert.equal(cells.A3, "Beta");
 });
 
-test("a CSV file larger than the grid is cut to the 400 × 60 ceiling", () => {
+test("a CSV file larger than the old 400 × 60 grid is parsed whole", () => {
   const rows = Array.from({ length: 450 }, (_, r) =>
     Array.from({ length: 70 }, (_, c) => r + ":" + c).join(",")).join("\n");
   const parsed = Importers.parseCsv(rows, ",");
