@@ -1455,6 +1455,38 @@
       : ""));
   });
 
+  /* OpenDocument and Excel 97 writers get the live value of every formula, so
+     the saved file opens with the numbers the grid shows. */
+  function exportBook(ext, type, label){
+    if(!fileId || !book) return;
+    saveNow();
+    const writers = App.formats && App.formats.writers;
+    if(!writers) return toast("The workbook writer is not ready in this build.");
+    try {
+      const live = Object.assign({}, book, {
+        valueOf(t, ref){
+          if(!t) return "";
+          const raw = String((t.cells && t.cells[ref]) || "");
+          if(raw.charAt(0) !== "=") return raw;
+          const value = valueIn(t, ref);
+          return Formula.isError(value) ? { error: true, value: value } : value;
+        }
+      });
+      const output = writers[ext](live);
+      download((nameEl.value.trim() || "workbook") + "." + ext, output, type);
+      toast(label + " exported");
+    } catch(error){
+      toast("That workbook could not be written as " + label + ".");
+    }
+  }
+
+  $("#sheet-export-ods").addEventListener("click", () =>
+    exportBook("ods", "application/vnd.oasis.opendocument.spreadsheet", "OpenDocument workbook"));
+  $("#sheet-export-fods").addEventListener("click", () =>
+    exportBook("fods", "application/vnd.oasis.opendocument.spreadsheet-flat-xml", "Flat OpenDocument workbook"));
+  $("#sheet-export-xls").addEventListener("click", () =>
+    exportBook("xls", "application/vnd.ms-excel", "Excel 97 workbook"));
+
   function parseSharedStrings(xml){
     const out = [];
     const re = /<si\b[^>]*>([\s\S]*?)<\/si>/g;

@@ -111,6 +111,11 @@
             <button class="tb" id="doc-export-md" data-tab="home" title="Download a Markdown file">Markdown</button>
             <button class="tb" id="doc-export-pdf" data-tab="home">PDF</button>
             <button class="tb primary" id="doc-export-docx" data-tab="home">Download .docx</button>
+            <button class="tb" id="doc-export-odt" data-tab="home" title="OpenDocument text (.odt)">ODT</button>
+            <button class="tb" id="doc-export-rtf" data-tab="home" title="Rich Text Format (.rtf)">RTF</button>
+            <button class="tb" id="doc-export-epub" data-tab="home" title="EPUB book (.epub)">EPUB</button>
+            <button class="tb" id="doc-export-doc" data-tab="home" title="Word 97-2003 document (.doc)">.doc</button>
+            <button class="tb" id="doc-export-fodt" data-tab="home" title="Flat OpenDocument text (.fodt)">FODT</button>
 
             <span data-tab="insert" class="sep"></span>
             <button class="tb" id="doc-image" title="Place an image from this computer" data-tab="insert">Image</button>
@@ -250,6 +255,9 @@
             <button class="tb" id="sheet-sort-desc" title="Sort the selected rows by the first column, Z→A" data-tab="home">Z→A</button>
             <button class="tb" id="sheet-export" title="Download this tab as CSV" data-tab="home">CSV</button>
             <button class="tb" id="sheet-export-xlsx" title="Download the workbook as an Excel file" data-tab="home">XLSX</button>
+            <button class="tb" id="sheet-export-ods" title="OpenDocument workbook (.ods)" data-tab="home">ODS</button>
+            <button class="tb" id="sheet-export-xls" title="Excel 97-2003 workbook (.xls)" data-tab="home">XLS</button>
+            <button class="tb" id="sheet-export-fods" title="Flat OpenDocument workbook (.fods)" data-tab="home">FODS</button>
             <button class="tb" id="sheet-export-pdf" title="Save the sheet as a PDF" data-tab="home">PDF</button>
 
             <span data-tab="insert" class="sep"></span>
@@ -387,6 +395,8 @@
             </select>
             <button class="tb" id="slide-export-pdf" data-tab="view">PDF</button>
             <button class="tb" id="slide-export-pptx" data-tab="view">PPTX</button>
+            <button class="tb" id="slide-export-odp" data-tab="view" title="OpenDocument presentation (.odp)">ODP</button>
+            <button class="tb" id="slide-export-fodp" data-tab="view" title="Flat OpenDocument presentation (.fodp)">FODP</button>
             <button class="tb" id="slide-export" data-tab="view">Download</button>
             <span class="theme-switch" role="group" aria-label="Theme" data-tab="view">
               <button data-theme-pref="light" title="Light">☀</button>
@@ -961,6 +971,7 @@
 <script src="js/formats/markdown.js"></script>
 <script src="js/formats/epub.js"></script>
 <script src="js/formats/pdf.js"></script>
+<script src="js/formats/writers.js"></script>
 <script src="js/connectors.js"></script>
 <script src="vendor/fabric.min.js"></script>
 <script src="js/photos.js"></script>
