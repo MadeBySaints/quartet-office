@@ -342,9 +342,20 @@
 
   /* ------------------------------------------------------------- media */
 
-  function imageSrc(cx, href){
+  function imageSrc(cx, href, node){
     const clean = String(href || "").trim();
-    if(!clean) return "";
+    if(!clean){
+      /* A flat OpenDocument file has no Pictures/ folder: the picture is a
+         base64 office:binary-data child with its media type on draw:image. */
+      const binary = node && kid(node, "office:binary-data");
+      if(binary){
+        const data = textOf(binary).replace(/\s+/g, "");
+        if(data && /^[A-Za-z0-9+/]+=*$/.test(data)){
+          return "data:" + (attr(node, "draw:mime-type") || "image/png") + ";base64," + data;
+        }
+      }
+      return "";
+    }
     if(/^data:image\//i.test(clean)) return clean;
     if(typeof cx.media === "function"){
       const found = cx.media(clean);
@@ -364,7 +375,7 @@
   function frameHtml(frame, cx){
     const image = kid(frame, "draw:image");
     if(image){
-      const src = imageSrc(cx, attr(image, "xlink:href"));
+      const src = imageSrc(cx, attr(image, "xlink:href"), image);
       if(!src){ cx.dropped++; return ""; }
       const width = lengthPx(attr(frame, "svg:width"));
       const height = lengthPx(attr(frame, "svg:height"));
@@ -714,7 +725,7 @@
       frames.forEach(frame => {
         const image = kid(frame, "draw:image");
         if(!image) return;
-        const src = imageSrc(cx, attr(image, "xlink:href"));
+        const src = imageSrc(cx, attr(image, "xlink:href"), image);
         if(!src){ cx.dropped++; return; }
         images.push(Object.assign({ id: "i" + (index + 1) + "-" + (images.length + 1), src }, frameBox(frame, page)));
       });

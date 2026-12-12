@@ -7,21 +7,23 @@ Last verified: 2026-12-12 · app version 3.1.0 · one window with Docs, Sheets,
 Slides and Photos tabs · a hardened shell (CSP, navigation
 guard, IPC sender check), theme switching, ribbon tabs, a startup that resumes
 the last program tab (or pins Docs), command palette and global file search, Docs find & replace (options and all-document
-results), safe links, image budgeting, table tools, `.docx` import/export, genuine
-`.doc`/`.odt`/`.fodt`/`.rtf`/`.epub` export, RTF/Markdown/EPUB import and Markdown export,
-Sheets fills/borders/merges/named ranges/number formats/cross-sheet formulas,
-Excel-style formula errors, a 60-case formula regression suite, measured 400 × 60
-painting, per-range data validation, snapshot undo for every write, and
+results), safe links, image budgeting, table tools, `.docx`/`.doc`/`.odt`/`.rtf`/`.epub`
+import and real `.docx`/`.doc`/`.odt`/`.fodt`/`.rtf`/`.epub`/Markdown/PDF/HTML/TXT
+export, Sheets fills/borders/merges/named ranges/number formats/cross-sheet formulas,
+Excel-style formula errors, a 60-case formula regression suite, a 10,000 × 256 grid
+with 90-row windowing, per-range data validation, snapshot undo for every write, and
 XLSX/ODS/XLS/PDF (styled import **and** export, including freeze panes, conditional
-rules, merges and validation; XLSX charts are reported as skipped), slide rich text, free-placed
+rules, merges, validation and live charts), slide rich text, free-placed
 images, a per-layout deck master, editable slide tables, a presenter window,
 slide and element builds, transitions, numbers, PPTX/ODP/FODP/PDF/HTML export, `.pptx`
-import with themes and group transforms, editable PDF text and picture import
-with a page-image fallback, the File backstage,
+import with themes and group transforms, legacy `.ppt`/`.pps` formatting and pictures,
+PDF import with exact positioned text, forms/notes and picture layers (with a page-image
+fallback and Standard-handler decryption), the File backstage,
 undo/redo, per-file version history, automatic rotating backups, Photos (a Fabric.js photo editor with
 tabs, saved and pinned projects, non-destructive crop/resize, batch export,
 groups/masks/blends, curves/levels, annotation/redaction and Docs/Slides hand-off) and BYOC
-Discord, Slack, Teams and Email (SMTP) connectors in place. The source-only
+Discord, Slack, Teams and Email (SMTP) connectors in place. VBA projects are copied
+through macro-enabled files and never executed. The source-only
 distribution is verified: the published v3.0.0 ZIP builds with `build.cmd` on a
 clean profile with no Node installed. Windows is the supported platform; Linux
 x64 builds from source to an AppImage with `build.sh`.
@@ -98,6 +100,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | Sheets XLSX import/export | `js/sheets.js` (`importWorkbook`, `parseRules`, `parseFreeze`, `xlsxBlob`, `sheetXml`), `desktop/main.js` (`quartet:xlsx-pick`) |
 | Sheets card smoke probe | `desktop/smoke-sheets.js`, run by `desktop/main.js` `--smoke` |
 | Slide layouts and deck themes | `js/slides.js` (`LAYOUTS`, `THEMES`) |
+| Slides home open and import actions | `index.html` (`#slides-home`), `js/slides.js` (`bindImportActions`), `js/importers.js` (`wire`) |
 | Storage, file index, modals, backup/restore, startup | `js/shared.js` |
 | File browser cards used by Docs/Sheets/Slides | `js/home.js` |
 | Document editor, import/export | `js/docs.js` |
@@ -107,14 +110,17 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | Connectors view, BYOC credential forms, Discord/Slack/webhook send | `js/connectors.js` |
 | ZIP container behind `.docx` and `.xlsx` | `js/zip.js` (tested by `test/zip.test.js`) |
 | DOCX reader (headings, runs, lists, tables, pictures, safe links) | `js/docx.js` (tested by `test/docx.test.js`) |
-| Genuine writers: ODT/FODT, ODS/FODS, ODP/FODP, RTF, EPUB, Word 97 `.doc`, BIFF8 `.xls` | `js/formats/writers.js` (tested by `test/writers.test.js`) |
 | Format picker and importer registry (new file types) | `js/importers.js`; format readers in `js/formats/` (tested by `test/importers.test.js`, `test/layout.test.js`) |
 | RTF, Markdown and EPUB text documents | `js/formats/rtf.js`, `js/formats/markdown.js`, `js/formats/epub.js` (tested by `test/rtf.test.js`, `test/markdown.test.js`, `test/epub.test.js`) |
 | Legacy compound files (`.doc`, `.xls`, `.ppt`, `.pps`) | `js/formats/cfb.js` (tested by `test/cfb.test.js`) |
 | OpenDocument import (`.odt`/`.ott`, `.ods`/`.ots`, `.odp`/`.otp`) | `js/formats/odf.js` (tested by `test/odf.test.js`) |
 | Legacy spreadsheets (`.xls`, `.xlsb`, `.dbf`, `.wk1`, `.slk`) | `js/formats/xls.js`, `xlsb.js`, `dbf.js`, `wk1.js`, `slk.js`; shared creation in `legacy-sheets.js` |
-| Word 97-2003 text import (`.doc`, `.dot`) | `js/formats/doc.js` (tested by `test/doc.test.js`) |
-| PowerPoint 97-2003 text import (`.ppt`, `.pps`) | `js/formats/ppt.js` (tested by `test/ppt.test.js`) |
+| Word 97-2003 import (`.doc`, `.dot`): runs, tables, pictures | `js/formats/doc.js` (tested by `test/doc.test.js`) |
+| PowerPoint 97-2003 import (`.ppt`, `.pps`): text, pictures, layouts, builds | `js/formats/ppt.js` (tested by `test/ppt.test.js`) |
+| Genuine format writers (ODT/FODT, ODS/FODS, ODP/FODP, RTF, EPUB, DOC, XLS) | `js/formats/writers.js` (tested by `test/writers.test.js`) |
+| VBA extraction and OOXML attachment | `js/formats/vba.js` (tested by `test/vba.test.js`) |
+| PDF text geometry, forms, annotations, clipping | `js/formats/pdf.js` (tested by `test/pdf.test.js`) |
+| PDF Standard security handler | `js/formats/pdfcrypt.js` (tested by `test/pdfcrypt.test.js`) |
 | Formula engine (ranges, names, criteria, Excel error codes) | `js/formula.js` (60 cases in `test/formula.test.js`); grid in `js/sheets.js` |
 | Legacy storage migration | `js/migrate.js` (tested by `test/migrate.test.js`) |
 | Asset protocol containment | `desktop/asset-path.js` (tested by `test/path.test.js`) |
@@ -129,7 +135,12 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | Deck master, per-layout overrides, element builds | `js/slides.js` (`masterValues`, `masterValuesFor`, `applyMaster`, `buildTargets`), `styles.css` |
 | Slide tables | `js/slides.js` (`renderTables`, `tablePrint`), `js/pptx.js` (`tableFrame`) |
 | Presenter view | `presenter.html`, `js/presenter.js`, `desktop/main.js` (`openPresenter`) |
-| PDF text and picture import | `js/formats/pdf.js` (`App.pdfEdit`, tested by `test/pdf.test.js`); button `#slide-import-pdf` in `js/slides.js` |
+| Format writers (ODT/FODT/ODS/FODS/ODP/FODP, RTF, EPUB, DOC, XLS) | `js/formats/writers.js` (`App.formats.writers`, tested by `test/writers.test.js`) |
+| VBA project preservation (never execution) | `js/formats/vba.js` (`App.formats.vba`), `test/vba.test.js` |
+| Flat ODF, ODG drawing, iWork and WordPerfect readers | `js/formats/flat-odf.js`, `odg.js`, `iwork.js`, `wpd.js` |
+| Excel chart read/write | `js/charts.js` (`fromChartXml`, `chartXml`, `drawingXml`), `js/sheets.js` (`importWorkbook`, `xlsxBlob`) |
+| Sheet grid window | `js/sheets.js` (`buildGrid`, `windowScroll`, `WINDOW_ROWS`) |
+| PDF text and picture import | `js/formats/pdf.js` (`App.pdfEdit`), `js/formats/pdfcrypt.js` (Standard handler), tested by `test/pdf.test.js` and `test/pdfcrypt.test.js`; button `#slide-import-pdf` in `js/slides.js` |
 | PDF page-image fallback | `js/slides.js` (`imageDeck`), `desktop/main.js` (`quartet:pdf-import`) |
 | Named ranges | `js/sheets.js` (`book.names`, `openNames`) |
 | Slide animations and Apply to all | `js/slides.js`, rules in `styles.css` |
@@ -147,7 +158,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 236 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, format writers, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
+npm test                  # node:test — 293 tests: ZIP, DOCX, PPTX, PDF (including encryption), ODF, flat ODF, RTF, EPUB, legacy formats, 60 formula cases, chart XML, format writers, VBA, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
 npm start                 # the app: one window with program tabs
 build.cmd                 # double-click source build: Node bootstrap, npm ci, tests, portable + installer
 build.sh                  # Linux source build: system Node 20+, npm ci, tests, AppImage
@@ -217,14 +228,14 @@ image, `=SUM(TOTAL)` resolves through a named range to 7, and a styled `.xlsx`
 carries its xf, solid fill, custom money format and date serial. Both files are
 left as `__smoke.pptx` / `__smoke.xlsx` in the scratch profile for a converter to
 open),
-`SMOKE_SHEETS {"importReport":{"freeze":true,"rules":1,"charts":1},"importRule":"rgb(255, 0, 0)","importToast":"Imported fixture.xlsx — frozen header, 1 rule, 1 chart not supported","freezeOn":true,"freezeUndo":false,"freezeRedo":true,"ruleOn":1,"ruleUndo":0,"ruleRedo":1,"widthOn":144,"widthUndo":0,"sortOn":"1","sortUndo":"3","nameOn":true,"undoCleared":true,"dropdown":true,"listRejected":true,"numberRejected":true,"validationPersisted":true,"mergeXml":true,"ruleXml":true,"validationXml":true,"exportToast":"Excel workbook exported — 1 chart was not exported.",…}`
-(a workbook with a frozen pane, one conditional rule and a chart imports with the
-freeze and rule live and the chart named as unsupported; freeze, rule, column
-width, row height, sort and a named range each undo and redo; opening another
-workbook clears the stack; a list rule shows a dropdown and rejects an unlisted
-value, a number rule rejects text, the rules survive reopen, and the export has
-the merge, `dxfs`/conditional rule and `dataValidations`. The result is left as
-`__smoke-sheets.xlsx`), and
+`SMOKE_SHEETS {"importReport":{"freeze":true,"freezeCol":false,"rules":1,"charts":1,"chartsSkipped":0,"vba":0},"importToast":"Imported fixture.xlsx — frozen header, 1 rule, 1 chart",…,"exportToast":"Excel workbook exported with 1 chart","chartPart":true,"chartRel":true,…}`
+(a workbook with a frozen pane, one conditional rule and a real chart imports with
+the freeze and rule live and a chart object; freeze, rule, column width, row
+height, sort and a named range each undo and redo; opening another workbook
+clears the stack; a list rule shows a dropdown and rejects an unlisted value, a
+number rule rejects text, the rules survive reopen, and the export has the
+merge, `dxfs`/conditional rule, `dataValidations`, `xl/charts/chart1.xml` and
+`xl/drawings/drawing1.xml`. The result is left as `__smoke-sheets.xlsx`), and
 `SMOKE_SLIDES {"titleBg":"#123456","titleScale":"1.2","contentBg":"#ffffff","savedLayout":"#123456","savedTable":"Q1","timing":true,"transition":true,"tableXml":true,"titleBgXml":true,"xmlErrors":0,"importImages":3,"importPos":{"x":12,"y":24.9},…}`
 (a title-layout background override changes only the title slide while the
 content slide keeps the deck master; the layout and a typed table cell survive
@@ -238,10 +249,9 @@ timer; Next advances the audience too, with one slide card on screen), and
 (a generated five-page PDF opens as five editable slides with text, or as five
 blank-layout image slides when the reader cannot take the text; the probe then
 calls the page-image renderer directly and checks five full-page PNGs), and
-`SMOKE_PERF {"openMs":84,"cells":24000,"typeMs":31.2,"lastRow":"Row 400","scrollTop":11521}`
-(a 400 × 60 grid opens and commits an edit under the card's 300 ms / 50 ms
-budgets and row 400 reads back after scrolling; the same probe measured
-103.5 ms / 41 ms before the empty-cell paint shortcut),
+`SMOKE_PERF {"openMs":33.2,"cells":5401,"typeMs":2.6,"lastRow":"Row 400","scrollTop":11481}`
+(a 400 × 60 grid opens with a 90-row window and commits an edit under the
+card's 300 ms / 50 ms budgets; row 400 reads back after scrolling),
 `SMOKE_DOCS {"linkSanitized":true,"linkStayed":true,"anchorStayed":true,"fileMessage":true,"openExternal":true,"imageStoredKb":43,"imageEdge":1600,"docUnder":true,"merged":true,"headerOff":true,"headerOn":true,"undoSteps":5,"docxSect":true,"docxHeader":true,"docxFooter":true,"docxLists":true,"docxImages":true,"imported":true,"importImage":true,"wholeWord":true,"matchCase":true,"allResults":5,"jumpFile":true,"jumpSelected":true}`
 (a `javascript:` link is stripped and an https link goes through the checked
 `quartet:open-external` IPC without navigating the window; a 386 KB source image
@@ -417,23 +427,26 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   otherwise a default naming the type.
 - **XLSX import maps only what it understands.** The reader applies a frozen
   pane (top row/first column), `cellIs` greater/less/between and `containsText`
-  rules with their dxf fill. Charts are counted from `xl/charts/*.xml` and named
-  in the import toast; data bars, icon sets, colour scales and other rule types
-  are skipped rather than guessed. `meta.importReport` carries the counts for
-  the toast and the smoke probe.
-- **XLSX export writes rules and validation, not charts.** Merges, conditional
-  rules (with a `dxfs` registry) and `dataValidations` go into the sheet XML;
-  charts have no chart part, so the export toast says how many were not
-  exported. Styles are still serialised after the sheets because writing cells
-  fills the registry.
-- **The 400 × 60 number is measured, not assumed.** `SMOKE_PERF` times
-  `App.apps.sheets.open()` and one committed edit on this machine (103.5 ms /
-  41 ms before the empty-cell shortcut, 84 ms / 31 ms after). Keep the shortcut
-  in `paintCell` that skips DOM writes for empty, unstyled cells; it is what
-  keeps typing under the card's 50 ms budget.
+  rules with their dxf fill. Drawing relationships lead to chart parts; bar,
+  column, line, area and pie charts become editable chart objects when their
+  series can be read. Data bars, icon sets, colour scales and unknown rule or
+  chart types are skipped rather than guessed; `meta.importReport` carries
+  `charts` and `chartsSkipped` for the toast and the smoke probe.
+- **XLSX export writes real charts.** `xlsxBlob()` emits `xl/charts/chartN.xml`,
+  `xl/drawings/drawingN.xml`, their rels and content types, using the live range
+  spec. Formulas are written as `<f>` with a typed cached `<v>`, so Excel and
+  LibreOffice recalculate instead of freezing the displayed number. Styles are
+  serialised after the sheets because writing cells fills the registry.
+- **The grid is windowed, not fully painted.** `MAX_ROWS`/`MAX_COLS` are
+  10,000 × 256. `buildGrid()` puts row 0 first (for the frozen CSS), one top and
+  one bottom spacer, and only `WINDOW_ROWS` (90) rows in the DOM. `windowScroll()`
+  rebuilds that window; `SMOKE_PERF` now sees 5,401 cells, 33 ms open and 2.6 ms
+  edit for the 400 × 60 case (5,401 DOM cells). Keep the empty-cell shortcut in
+  `paintCell`; it is what keeps typing under the 50 ms budget.
 - **The grid size is data.** `book.rows`/`book.cols` are stored, capped at
-  400 × 60 (`MAX_ROWS`/`MAX_COLS`); `restructure()` remaps cell keys, styles,
-  formulas, charts and conditional rules when a row or column is inserted.
+  10,000 × 256 (`MAX_ROWS`/`MAX_COLS`), and every sheet reader uses the same
+  ceiling; `restructure()` remaps cell keys, styles, formulas, charts and
+  conditional rules when a row or column is inserted.
 - **Automatic backups never touch localStorage.** They are JSON files in
   `%APPDATA%\Quartet Office\backups\`, written through IPC and rotated to seven.
   The renderer's store is too small to hold a second copy of itself.
@@ -441,10 +454,11 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   is printed by a hidden `BrowserWindow` in `desktop/main.js`, so the page you
   print must be a complete standalone HTML string (inline images, no app CSS).
   DOCX/XLSX/ODF/EPUB are built in the renderer with `App.Zip` (stored entries, no
-  compression); `.doc`/`.xls` are compound files from `js/formats/writers.js`.
-  Office and LibreOffice read them, and no npm package is involved. Excel import
-  expands the chosen file in the main process (`zlib.inflateRawSync`) and sends
-  only XML parts over the bridge; the renderer never touches a path.
+  compression); `.doc`/`.xls` are built as compound files by
+  `js/formats/writers.js`. Office and LibreOffice read them, and no npm package
+  is involved. Excel import expands the chosen file in the main process
+  (`zlib.inflateRawSync`) and sends only XML parts over the bridge; the renderer
+  never touches a path.
 - **DOCX export is asynchronous and carries page setup.** `docxParts()` returns
   the part list, `docxBlob()` wraps it for download; both are promises because
   inline images are measured and redrawn first. The writer emits `w:sectPr`
@@ -452,27 +466,46 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   rows, fills and `gridSpan`, and explicit image extents. Word and LibreOffice
   both open it; a one-page A4 smoke document round-trips through LibreOffice at
   the same page count and 0.9 in margins.
-- **Every offered export is a real file.** Docs used to offer a
+- **Every export is a genuine file.** Docs used to offer a
   "Word-compatible page (.doc)" that wrote HTML with a `.doc` extension; that is
   gone. `.docx` is OOXML, `.doc` is a real Word 97 compound file that carries
   text only, `.odt`/`.fodt` are OpenDocument, `.rtf` is RTF, `.epub` is an EPUB
-  container, and `.xls` is BIFF8. The `.doc` toast says it is text-only; use
-  `.docx` or `.odt` for runs, tables and pictures. `.ppt` writing is deliberately
-  not offered: there is no reliable PowerPoint 97 binary writer, and a renamed
+  container, and `.xls` is BIFF8. `.ppt` writing is deliberately not offered:
+  there is no reliable PowerPoint 97 binary writer in the tree, and a renamed
   `.pptx` or ODP would be the same lie. Use `.pptx` or `.odp` for decks.
-- **Legacy Word and PowerPoint keep text, not layout.** `.doc` reads the FIB,
-  the table stream and the piece table; `.ppt` reads the Slide records (and the
-  older `SlideListWithText` index). Paragraphs, field results, slide order,
-  titles and body text survive. Tables, pictures, styles, layout and animation
-  are counted and named as dropped in the toast — never invented. Keep that
-  wording when the readers grow.
-- **New formats use one picker.** `#docs-open-file`, `#sheets-open-file` and
-  `#slides-open-file` call `App.importers.open(app)`. `quartet:format-pick` in
+- **Legacy import keeps more than text, but not everything.** `.doc` reads the
+  FIB, table stream, piece table, CHPX/PAPX runs, tables and inline OfficeArt
+  pictures. `.ppt` reads Slide records, shape pictures, layout colour and simple
+  animation atoms as builds. Headers/footers, WMF/EMF, text boxes, SmartArt and
+  complex effects are still counted and named as dropped — never invented.
+- **The new writers live in one place.** `js/formats/writers.js` exposes
+  `odt/fodt/rtf/epub/ods/fods/xls/odp/fodp/doc`; each takes the app's own shape and
+  is DOM-free so `node:test` can read its output back with the existing readers.
+  ODF needs `xmlns:of` for `table:formula`, and the `mimetype` entry must stay
+  first and stored. Keep the table/XLS/Word record sizing rules when adding a
+  field; validate a changed binary writer with LibreOffice headless, not only
+  with our own reader.
+- **New formats use one picker.** `#docs-open-file`, `#sheets-open-file`,
+  `#slides-open-file` and `#slides-home-open-file` call
+  `App.importers.open(app)`. Slides shows the same four actions on its home
+  header as the editor Insert tab (`bindImportActions` binds both) so a user
+  does not have to open a deck to import one. `quartet:format-pick` in
   `desktop/main.js` returns the chosen file's bytes, or the named entries of a
   ZIP container; a reader registered in `js/importers.js` (or a module in
   `js/formats/` loaded after it) turns those into a document, workbook or deck.
   Register the extensions instead of adding another picker. The shell caps a
   pick at 120 MB, an expanded archive at 256 MB and 5000 parts.
+- **Extra readers are honest about their limits.** `.fodt/.fods/.fodp` reuse the
+  ODF reader on one flat XML document; `.odg` turns drawing pages into slides and
+  skips vectors. Legacy iWork `index.xml` keeps text; a modern IWA package is
+  opened through its embedded `preview.pdf`, so it is a page image plus editable
+  text, not a native iWork parse. `.wpd` extracts paragraphs from WordPerfect
+  5.x/6+ and skips formatting. Say so in the toast.
+- **VBA is data, never code.** `js/formats/vba.js` copies
+  `word|xl|ppt/vbaProject.bin` as base64 into `{ vba: { name, data, size } }` and
+  attaches the same bytes plus the macro-enabled content type and relationship
+  on OOXML export. The renderer never parses or runs it. A project over 2 MB is
+  refused, not truncated. ODF/RTF/EPUB cannot carry VBA and must not claim to.
 - **DOCX import is structural, not a converter.** `quartet:docx-pick` expands
   the container in the main process and sends only document/styles/numbering/
   header/footer XML plus PNG/JPEG/GIF/BMP/SVG media as data URLs. `js/docx.js`
@@ -506,7 +539,8 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   them; do not put min/max width back on `td` or the drag will be clamped.
 - **PPTX is assembled, not converted.** `js/pptx.js` writes one master, one
   blank layout, a theme and one slide part per slide into `App.Zip`; text boxes
-  use percentage geometry converted to EMU (12192000 × 6858000, 16:9). Images
+  use percentage geometry converted to EMU (12192000 × 6858000, 16:9), and
+  `slide.texts` becomes real positioned text boxes. Images
   that are not PNG/JPEG/GIF (SVG charts, WebP) are redrawn to a canvas and stored
   as PNG, so the ZIP only carries formats PowerPoint reads. Export also applies
   the deck master (background, ink, face, type scale).
@@ -546,16 +580,20 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   still owns the deck; the presenter never writes a file. Notes, next slide and
   the elapsed timer stay on the presenter screen. Close either window and both
   end the show.
-- **PDF import reads the page first, then falls back to pictures.**
-  `js/formats/pdf.js` expands xref tables and streams, the page tree, Flate
-  content streams, fonts (ToUnicode or WinAnsi) and image XObjects. Text runs
-  become the slide title and body, which stay editable; pictures keep their
-  page geometry and painted paths become one SVG layer. Encrypted PDFs are
-  refused. `#slide-import-pdf` falls back to `quartet:pdf-import`, which
-  captures each page from a hidden `BrowserWindow` with `plugins: true` into a
-  full-bleed PNG. The original PDF is only read. No PDF library is bundled and
-  no page is modified. The smoke probe accepts either path and checks the
-  fallback separately.
+- **PDF import keeps the page geometry.** `js/formats/pdf.js` expands xref
+  tables and streams, the page tree, Flate content streams, fonts (ToUnicode or
+  WinAnsi), image XObjects and clipping paths. Each text line becomes a placed
+  `slide.texts` box at its page position with its size, colour and alignment;
+  the title/body fields stay as a fallback but are hidden when boxes exist.
+  Pictures keep their page geometry and painted paths become one SVG layer.
+  Text/free-text/note/link/widget annotations import as positioned boxes or
+  notes. Encrypted files go through `js/formats/pdfcrypt.js` (Standard handler,
+  RC4/AES, empty or entered password); a non-Standard handler is refused.
+  `#slide-import-pdf` falls back to `quartet:pdf-import`, which captures each
+  page from a hidden `BrowserWindow` with `plugins: true` into a full-bleed PNG.
+  The original PDF is only read. No PDF library is bundled and no page is
+  modified. Rotated glyphs, live AcroForm behaviour and some annotation looks
+  are still approximate; the 20-page and 320-box caps remain.
 - **SMTP is implemented on `net`/`tls`.** No mail library: `smtpSession()` speaks
   EHLO/STARTTLS/AUTH PLAIN (LOGIN only when the server does not know PLAIN) /
   MAIL/RCPT/DATA, validates certificates, and base64-encodes a UTF-8 plain-text

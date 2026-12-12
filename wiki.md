@@ -5,13 +5,15 @@ How the suite works and why. Paths are in `index.md`; rules and commands in
 
 Last verified: 2026-12-12 · v3.1.0 · one window with Docs/Sheets/Slides/Photos
 tabs, a navigation-guarded, sandboxed shell with
-a CSP and sender-checked IPC, undo/redo, growable sheets with merges,
-number formats, named ranges and styled XLSX/ODS/XLS import/export, DOCX/ODT/DOC
-import and DOCX/DOC/ODT/FODT/RTF/EPUB/PPTX/ODP/FODP/PDF export, Docs safe links/image budget/table tools/find options,
+a CSP and sender-checked IPC, undo/redo, a 10,000 × 256 sheet grid with 90-row
+windowing, merges, number formats, named ranges, live XLSX charts and styled
+XLSX/ODS/XLS import/export, DOCX/ODT/DOC/FODT/RTF/EPUB import and export,
+Docs safe links/image budget/table tools/find options,
 PPTX import with themes/layouts/group transforms, a per-layout deck master,
-editable slide tables, a presenter window, editable PDF text and picture import
-with a page-image fallback, per-element builds
-and PPTX timing, per-file version history, search across every file, the
+editable slide tables and positioned text boxes, a presenter window,
+PPTX/ODP/FODP export, PDF import with exact text geometry, forms/notes and
+Standard-handler decryption, per-element builds and PPTX timing, VBA projects
+copied but never run, per-file version history, search across every file, the
 Fabric.js Photos editor with tabs, saved projects and annotation, and BYOC
 connectors (Discord, Slack/Teams/generic webhooks and SMTP email) in place.
 The NSIS installer is verified end to end on a clean Windows runner.
@@ -129,7 +131,7 @@ and the `.docx` page size, margins, header and footer, never the stored HTML.
 {
   name: "Budget",
   active: 0,                       // active tab index
-  rows: 40, cols: 12,              // grid size (8–400 rows, 4–60 columns)
+  rows: 40, cols: 12,              // grid size (8–10,000 rows, 4–256 columns)
   freeze: false,                   // keep the first row visible while scrolling
   freezeCol: false,                // keep the first column visible too
   names: { Q4_Revenue: "Sheet1!A1:B4" },   // named ranges, expanded in formulas
@@ -168,14 +170,20 @@ and the `.docx` page size, margins, header and footer, never the stored HTML.
     builds: { title: "fade", body: "rise", "i…": "zoom" },  // element entrance, presenter-only
     notes: "…", img: "data:image/svg+xml;…",
     images: [{ id: "i…", src: "data:image/png;…", x: 58, y: 22, w: 34, h: 48 }],
+    texts: [{ id: "x…", x: 8, y: 12, w: 40, h: 4, html: "Page line",
+      text: "Page line", size: 2.1, color: "#112233", align: "left",
+      bold: false, italic: false, font: "Arial", kind: "text" }],
     layout: "content"               // content | title | section | blank
   }]
 }
 ```
 `img` holds a chart as a data URL so a deck stays self-contained; `images` holds
-free-placed pictures in percentages of the slide. `normalize()` in
-`js/slides.js` fills missing fields — extend it when adding slide data so old
-decks keep opening.
+free-placed pictures in percentages of the slide; `texts` holds positioned text
+boxes for a PDF page (`kind` is `text`, `form`, `note` or `link`, and `size` is
+percent of slide height). `normalize()` in `js/slides.js` fills missing fields —
+extend it when adding slide data so old decks keep opening. A document, sheet or
+deck may also carry `vba: { name, data, size }` (base64 `vbaProject.bin`); it is
+opaque, capped at 2 MB, saved with the file and copied to OOXML export, never run.
 
 **Connectors — Discord, BYOC** (`<userData>\connectors.json`, not a file entry)
 
@@ -607,9 +615,12 @@ inside a table and offers row/column add/delete, merge/split, header toggle and
 width; it keeps its own 20-step HTML snapshot undo so a table edit does not rely
 on the browser's contenteditable undo.
 
-**One picker opens the other formats.** The *Open file* buttons call
-`App.importers.open(app)`. `quartet:format-pick` reads the chosen file in the
-main process and returns bytes, or a ZIP's named entries; the registry in
+**One picker opens the other formats.** The *Open file* buttons on the Docs,
+Sheets and Slides home screens call `App.importers.open(app)`; the Slides home
+also shows *Import PPTX*, *PDF pages* and *Images*, and those three actions are
+bound to both the home and Insert-tab buttons. The chosen file comes through
+`quartet:format-pick`, which reads it in the main process and returns bytes, or
+a ZIP's named entries; the registry in
 `js/importers.js` finds a reader by extension (a module in `js/formats/` adds
 its own). The shell caps a pick at 120 MB, an expanded archive at 256 MB and
 5000 parts. Only the XML parts and supported pictures a reader asks for cross
@@ -639,19 +650,21 @@ values, cached formula results, merges, basic fonts and date formats. `.xlsb`
 is a ZIP of binary parts and `js/formats/xlsb.js` keeps sheet names, shared
 strings and the common cell records. `.dbf`, `.wk1` and `.slk` have their own
 small readers. All five share `js/formats/legacy-sheets.js`, which cuts a
-workbook to the 400 × 60 grid and creates it through `App.files.create`. The
+workbook to the 10,000 × 256 grid and creates it through `App.files.create`. The
 import summary always names what was left behind (charts, pictures, colours,
 .xlsb styles and dates); nothing is invented to look complete.
 
-**The 97-2003 formats give back text, not layout.** `.doc`/`.dot` is a compound
-file: `js/formats/doc.js` reads the FIB, the piece table (CLX) and its text
-pieces, strips field instructions but keeps their results, and turns `\r` into
-paragraphs. Tables, pictures, styles and sections are counted, not guessed.
-`.ppt`/`.pps` reads the `PowerPoint Document` record tree, groups text with the
-`SlideListWithText` containers in slide order, and separates title from body
-with `TextHeaderAtom`. Layout, themes, pictures and animation are counted as
-dropped. `test/fixtures/sample.doc` and `sample.ppt` are real compound files,
-built by `test/fixtures/build-legacy-word.js`.
+**The 97-2003 formats keep formatting and pictures, with named limits.**
+`.doc`/`.dot` is a compound file: `js/formats/doc.js` reads the FIB, the piece
+table (CLX), its CHPX/PAPX runs, tables and inline OfficeArt pictures. Bold,
+italic, underline, strike, size, colour, highlight, alignment and indents become
+real HTML; field results stay and field instructions are dropped. Headers,
+footnotes, WMF/EMF and text boxes are counted, not guessed. `.ppt`/`.pps` reads
+the `PowerPoint Document` record tree, slide order, title/body atoms, picture
+shapes with geometry, the slide colour scheme and simple `AnimationInfoAtom`
+values as builds. Masters, themes, SmartArt, complex shapes and effects are
+counted as dropped. `test/fixtures/fidelity.doc` and `fidelity.ppt` are real
+compound files built by `test/fixtures/build-legacy-fidelity.js`.
 
 **DOCX is written and read locally.** `docxParts()` assembles the OOXML parts and
 `docxBlob()` returns the bytes; the writer emits A4 page setup and margins, a
@@ -666,12 +679,40 @@ floating shapes and fields are dropped, and the UI says so.
 FODT, ODS, FODS, ODP, FODP, RTF, EPUB, Word 97 `.doc` and BIFF8 `.xls` from the
 same shapes the editors use. ODF needs its `mimetype` entry first and stored,
 plus `xmlns:of` for formulas; the DOC/XLS writers build a small compound file.
-Tests read every output back with the existing reader. The `.doc` writer carries
-paragraphs, list markers and table cells only, and the toast says so; use
-`.docx` or `.odt` for runs, tables and pictures. `.ppt` writing is deliberately
-absent: there is no reliable PowerPoint 97 binary writer, and a renamed `.pptx`
-would be the same fake-format mistake. Use `.pptx` or `.odp`. ODF, RTF and EPUB
+Tests read every output back with the existing reader, and the writers were also
+checked with LibreOffice headless. The `.doc` writer carries paragraphs, list
+markers and table cells only: Word 97 run/table/picture structures are not
+written, and the export toast says so. Use `.docx` or `.odt` for rich content.
+`.ppt` is deliberately absent: there is no
+reliable PowerPoint 97 binary writer, and a renamed `.pptx` would be the "HTML
+with a .doc extension" mistake again. Use `.pptx` or `.odp`. ODF, RTF and EPUB
 cannot carry VBA.
+
+**Extra importers say exactly what they do.** Flat ODF reuses the ODF reader on
+one XML document. `.odg` maps drawing pages to slides and skips vectors. A
+legacy iWork package is read from its `index.xml`; a modern IWA package has no
+public schema here, so Quartet uses its embedded `preview.pdf` through the PDF
+reader — real pages and editable text, not a native parse. `.wpd` extracts
+paragraphs and skips formatting. None of them claims to be lossless.
+
+**PDF pages stay where they were.** Each decoded text line becomes a
+`slide.texts` box at its page percentage, with size (percent of page height),
+colour, alignment and font. Title/body remain as a fallback for older decks but
+are hidden when boxes exist. Annotations (text, free text, note, link, widget)
+become boxes or notes; `/Contents` and field values import. Clipping paths apply
+to painted vectors. The Standard security handler in `js/formats/pdfcrypt.js`
+opens RC4/AES files with an empty or entered password; non-Standard handlers are
+refused. Rotated glyphs, live form behaviour and some annotation appearance are
+approximate, and the 20-page/320-box caps remain. This is not a PDF editor: the
+source file is never modified.
+
+**VBA is copied, never run.** `js/formats/vba.js` reads
+`word|xl|ppt/vbaProject.bin` as opaque bytes, stores base64 in the file payload
+(2 MB ceiling), and adds the part, `application/vnd.ms-office.vbaProject`
+content type and relationship on OOXML export so the file becomes
+`.docm`/`.xlsm`/`.pptm`. The renderer never parses, `eval`s or executes it, and
+no code path calls a macro. Digital signatures are not copied; a password-locked
+project stays locked.
 
 **Conditional formatting.** Rules live on `tab.rules` with a rectangle, a type
 (`gt`, `lt`, `between`, `contains`) and a fill colour. `paintCell` evaluates them
@@ -679,10 +720,12 @@ against the cell's number (formula results included) or text and writes inline
 background/text colours, choosing readable text from the fill's luminance. The
 Conditional dialog applies a rule to the current selection and can clear all
 rules on the sheet. XLSX import maps a frozen pane, `cellIs` greater/less/between
-rules and `containsText` rules (with the dxf fill) onto the same shapes; a chart
-part is counted and named as unsupported in the import summary. Export writes
-merges, the rules (as `conditionalFormatting` plus a `dxfs` registry) and data
-validations, and names any chart it could not carry in the toast.
+rules and `containsText` rules (with the dxf fill) onto the same shapes. A
+worksheet drawing leads to its chart parts; bar, column, line, area and pie
+charts become editable chart objects, with `c:f` refs resolved against the sheet
+when the part carries no cache. Export writes merges, the rules (as
+`conditionalFormatting` plus a `dxfs` registry), data validations and real chart
+parts (`xl/charts/chartN.xml` plus a drawing anchor).
 
 **Data validation.** `tab.validations` holds rectangles with a type: `list`
 (comma-separated values, shown as a dropdown when one cell is selected),
@@ -696,7 +739,7 @@ Rules survive save/reopen and are written as XLSX `dataValidations` (`list`,
 **Formula errors are Excel codes.** `valueIn()` returns `#DIV/0!`, `#REF!`,
 `#NAME?`, `#VALUE!` or `#NUM!` instead of one generic error; an error in a cell
 referenced by another formula propagates through ranges and arithmetic. A
-missing sheet or a reference outside the 400 × 60 grid is `#REF!`, an unknown
+missing sheet or a reference outside the 10,000 × 256 grid is `#REF!`, an unknown
 function or undefined name is `#NAME?`, and `IFERROR` catches a non-finite result.
 `js/formula.js` is DOM-free and `test/formula.test.js` has 60 table-driven cases
 covering precedence, ranges, aggregates, criteria, cross-sheet refs, named ranges
@@ -822,8 +865,8 @@ workbook library (`openpyxl`) to see the merge range, the conditional rule and
 its dxf, and the list validation — the smoke probe only checks the XML text.
 For an independent open test, run `soffice --headless --convert-to pdf` on the
 same file. The 400 × 60 measurement is the probe's own `performance.now()`
-around `App.apps.sheets.open()` and one formula-bar commit; it is a before/after
-number for this machine, not a benchmark suite.
+around `App.apps.sheets.open()` and one formula-bar commit on a 90-row window;
+it is a before/after number for this machine, not a benchmark suite.
 
 **Single owner of the profile** — count windows and their owning processes, not
 raw processes (a portable run has the stub + the app):
@@ -898,7 +941,12 @@ node -e "console.log(require('@electron/asar').listPackage('dist/office/win-unpa
 | The deck master overrides the theme | A master background/ink/face is a literal override; a background alone picks a readable text colour automatically. Untick its checkbox (or Reset) to follow the theme again. |
 | XLSX opens with no colours or borders | The styles registry is serialised after the sheets; if a fill/border/format is missing, check `xl/styles.xml` first and confirm the cell carries `s="n"`. Font colour is not stored (only bold/italic/underline). |
 | Email says sign-in failed | Use an app password where the provider requires one, choose STARTTLS on 587 or TLS on 465 (not `none`), and make sure the From address is one the server accepts. A server without STARTTLS on that port is refused rather than sending in clear text. |
-| A cross-sheet formula shows `#REF!` | The sheet name must exist (quotes around names with spaces: `='Q4 plan'!A1`). A renamed sheet makes the old reference `#REF!`; the formula is not rewritten on rename. A row or column outside the 400 × 60 grid is also `#REF!`. |
+| A cross-sheet formula shows `#REF!` | The sheet name must exist (quotes around names with spaces: `='Q4 plan'!A1`). A renamed sheet makes the old reference `#REF!`; the formula is not rewritten on rename. A row or column outside the 10,000 × 256 grid is also `#REF!`. |
+| The sheet scrolls past the painted rows | The grid paints a 90-row window plus spacers. `windowScroll()` rebuilds it on scroll; if a row is blank, check that `renderWindow()` ran and that the row's `cells[r]` entry exists before painting. |
+| A chart imported from XLSX has no values | The chart part had no numeric cache and its `c:f` reference is outside the sheet or names an unknown sheet. `resolveImportedSpec()` resolves readable refs; otherwise the import counts it in `chartsSkipped`. |
+| An exported `.ppt` is missing | That format is not offered on purpose. Export `.pptx` or `.odp`; Quartet has no reliable PowerPoint 97 binary writer. |
+| A macro-enabled file exports without its VBA | The project was over 2 MB, was not a compound file, or the target is ODF/RTF/EPUB, which cannot carry VBA. Use `.docm`/`.xlsm`/`.pptm`; macros are never run. |
+| An encrypted PDF is refused | Only the Standard security handler is implemented. A certificate/public-key handler or `/Perms` check is outside it; a wrong password also refuses. |
 | A formula shows `#DIV/0!` or `#VALUE!` | `#DIV/0!` means a division by zero or an empty denominator; `#VALUE!` means the expression is malformed or a function produced a non-number (for example `=1+`). `#NAME?` is an unknown function or undefined name; `#NUM!` is a non-finite result without a division. Fix the formula; the cell shows the code exactly as Excel would. |
 | A validated cell accepted a pasted value | Validation runs when the cell editor or formula bar commits, not on paste. Paste first, then edit the cell to trigger the rule; the XLSX export still carries the rule. |
 | The list dropdown is missing | Select a single cell inside the rule's rectangle. A range selection hides it; the dropdown is the small control at the cell's right edge. Rules are per sheet and survive reopen. |
@@ -919,7 +967,7 @@ node -e "console.log(require('@electron/asar').listPackage('dist/office/win-unpa
 | Photos lost its edits after closing | Projects are saved only through the desktop bridge (`window.desktop.photos`). In a plain browser run there is no store, so export first. On the desktop, look in Photos → Recent — a tab is saved under its own id after each edit; ten unpinned projects are kept, and an eleventh save asks before pruning. Pin a project to keep it. |
 | Photos Ctrl+Z rewinded a different photo | Each tab has its own history scope; if a scope is reused, undo can cross documents. Scopes come from `newTab()` and are cleared on open/close — check `App.apps.photos.scope()` matches the visible tab. |
 | A saved photo reopened without its adjustments | Fabric ignores properties it does not know. New layer state must be added to `PHOTO_PROPS` so `toObject()` writes it; otherwise only the pixels survive. |
-| The grid stops at 400 × 60 | That is `MAX_ROWS`/`MAX_COLS` in `js/sheets.js` — a guard against a spreadsheet that takes seconds to paint, not a storage limit. On the reference machine a 400 × 60 open measured 84 ms and a committed edit 31 ms (before the empty-cell paint shortcut: 103.5 ms and 41 ms), with row 400 still correct after scrolling. |
+| The grid stops at 10,000 × 256 | That is `MAX_ROWS`/`MAX_COLS` in `js/sheets.js`. Only 90 rows are in the DOM; the spacers keep the real scroll height. A 400 × 60 open measured 33 ms and a committed edit 2.6 ms on the reference machine, with row 400 correct after scrolling. |
 | No automatic backup appeared | They need the desktop bridge (`window.desktop.backups`), are written at most once per 20 h, and only when the profile has files. The Back up pane shows the existing ones and their size. |
 
 ## 10. Decisions on record
@@ -1014,9 +1062,19 @@ node -e "console.log(require('@electron/asar').listPackage('dist/office/win-unpa
   than per-operation inverse functions, and it cannot drift from what is stored.
 - **Backups on disk, not in localStorage** — the store is the documents; a second
   copy would compete for the same ~5 MB quota and fail exactly when it matters.
-- **A capped grid instead of an infinite one** — 400 × 60 keeps repaint instant
-  (every cell is a real DOM node) while covering real tables; raise the caps only
-  with a virtualised grid.
+- **A windowed grid instead of an infinite one** — 10,000 × 256 is the data
+  limit; only 90 rows are real DOM nodes and spacers carry the scroll height, so
+  repaint stays instant without pretending the sheet is infinite.
+- **No `.ppt` writer** — a real PowerPoint 97 binary needs a master, persist
+  directory and record tree that could not be validated reliably. Renaming a
+  `.pptx` would repeat the fake `.doc` mistake, so Slides offers `.pptx` and
+  `.odp` instead.
+- **VBA copied, never run** — a macro is part of the user's file, but executing
+  it would break the offline, sandboxed, no-ambient-authority model. The bytes
+  travel and the UI says "never run".
+- **PDF text as positioned boxes** — pouring a page into title/body destroyed
+  the layout the user wanted to edit. Each line keeps its page geometry; the old
+  fields remain as a fallback for simple files and older decks.
 
 <!-- lore:start -->
 <!-- lore:managed -->

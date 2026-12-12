@@ -250,7 +250,7 @@
     id: "ooxml-sheet",
     app: "sheets",
     label: "Excel workbook",
-    exts: ["xlsx", "xlsm", "xltx"],
+    exts: ["xlsx", "xlsm", "xltx", "xltm"],
     run(ctx){
       if(!ctx.zip || !ctx.entries["xl/workbook.xml"]){
         throw new Error("That file is not an Excel workbook.");
@@ -264,7 +264,7 @@
     id: "ooxml-slides",
     app: "slides",
     label: "PowerPoint deck",
-    exts: ["pptx", "pptm", "potx", "ppsx"],
+    exts: ["pptx", "pptm", "potx", "potm", "ppsx", "ppsm"],
     run(ctx){
       if(!ctx.zip || !ctx.entries["ppt/presentation.xml"]){
         throw new Error("That file is not a PowerPoint deck.");

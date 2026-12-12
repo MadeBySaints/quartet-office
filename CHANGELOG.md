@@ -4,44 +4,61 @@
 
 ### Added
 
-- Docs, Sheets and Slides can save back to real interchange files rather than
-  only their native formats. Docs writes ODT/FODT, RTF, EPUB and Word 97 `.doc`
-  (text only; use `.docx` for runs, tables and pictures), Sheets writes
-  ODS/FODS and BIFF8 `.xls`, and Slides writes ODP/FODP including positioned
-  PDF text. An imported file can therefore export to another format. A genuine
-  PowerPoint 97 `.ppt` writer is not offered; `.pptx` and `.odp` are.
-- Word 97-2003 (`.doc`, `.dot`) opens through *Open file* as editable text.
-  Paragraphs and field results are kept; table layout, pictures and fields are
-  counted and named as dropped.
-- PowerPoint 97-2003 (`.ppt`, `.pps`) opens as an editable deck. Slide order,
-  titles and body text are kept; layout and pictures are counted and named as
-  dropped.
+- The Slides home screen now has *Open file*, *Import PPTX*, *PDF pages* and
+  *Images* next to *New deck*, matching Docs and Sheets. The same actions stay
+  in the editor's Insert tab.
+- Docs writes real `.doc` (Word 97), `.odt`/`.fodt`, `.rtf` and `.epub` files
+  and reads all of them back, so an imported document can leave in another
+  format. The `.doc` writer is text only (paragraphs, list markers and table
+  cells); use `.docx` or `.odt` for runs, tables and pictures. `.docx` remains
+  the native Word export; `.docm` carries a preserved VBA project.
+- Sheets writes real `.xls` (BIFF8), `.ods`/`.fods` and `.xlsx`/`.xlsm` files.
+  An imported `.xls`, `.xlsb`, `.ods`, `.csv` or `.xlsx` workbook can export to
+  any of them. `.xls` formulas are decoded from BIFF tokens for common
+  functions and references; an unknown token keeps its cached value instead of
+  inventing a formula.
+- Slides writes real `.odp`/`.fodp` and `.pptx`/`.pptm` files, including
+  positioned PDF text. An imported `.ppt`, `.odp` or `.pptx` deck can export to
+  either. A genuine `.ppt` writer is not offered; the UI does not rename a
+  newer format to pretend otherwise.
+- Word 97-2003 (`.doc`, `.dot`) import now keeps run formatting (bold, italic,
+  underline, strike, size, colour, highlight, alignment, indents), tables and
+  inline OfficeArt pictures as well as paragraphs and field results.
+  Headers/footers, WMF/EMF and text boxes are still counted as dropped.
+- PowerPoint 97-2003 (`.ppt`, `.pps`) import now keeps picture shapes and
+  geometry, the slide colour scheme and simple animation atoms as builds, plus
+  slide order and title/body text. Masters, themes, SmartArt and complex effects
+  are still counted as dropped.
+- More formats open: flat ODF (`.fodt`/`.fods`/`.fodp`), ODF Draw (`.odg`),
+  Pages/Numbers/Keynote (`.pages`/`.numbers`/`.key`) and WordPerfect (`.wpd`).
+  Legacy iWork `index.xml` keeps text; a modern IWA package uses its embedded
+  preview PDF. Macro-enabled templates (`.xltm`, `.potm`) open through the same
+  picker as their parents. `.odg` vectors and `.wpd` formatting are named as
+  skipped instead of invented.
+- The Sheets grid is 10,000 × 256 with a 90-row DOM window and spacers for the
+  real scroll height. The old 400 × 60 ceiling is gone from every reader.
+- Excel charts import as live chart objects (bar, column, line, area, pie) and
+  export as real `xl/charts/chartN.xml` plus a drawing anchor. Chart XML reads
+  the cache or resolves `c:f` refs against the sheet.
+- VBA is preserved, never run. A macro-enabled container keeps its
+  `vbaProject.bin` as opaque bytes in the file payload, and OOXML export writes
+  it back with the macro content type and relationship (`.docm`/`.xlsm`/`.pptm`).
+  A project over 2 MB is refused rather than truncated.
+- PDF import keeps exact page geometry: each text line becomes an editable,
+  positioned text box with its size, colour and alignment. Text, free-text,
+  note, link and widget annotations, field values and clipping paths import too.
+  Text outside its clipping path is dropped, as the PDF paints it. Encrypted
+  PDFs with the Standard security handler (RC4/AES, empty or entered password)
+  open; a non-Standard handler is refused with a clear message.
+- ODP/FODP export writes those positioned text boxes, so a PDF-imported page
+  keeps its layout in OpenDocument as well as PPTX.
 - The Docs, Sheets and Slides screens have an *Open file* button. One picker
-  and one registry (`js/importers.js`) choose the reader: Word macro and
-  template containers (`.docx`, `.docm`, `.dotx`, `.dotm`), Excel (`.xlsx`,
-  `.xlsm`, `.xltx`), PowerPoint (`.pptx`, `.pptm`, `.potx`, `.ppsx`), plain
-  text, HTML and CSV/TSV. A new format plugs into the same dialog.
-- OpenDocument files open as editable content: `.odt`/`.ott` in Docs,
-  `.ods`/`.ots` in Sheets and `.odp`/`.otp` in Slides. Text runs, lists,
-  tables, pictures, formulas, merges, notes and slide order are kept;
-  unsupported objects are counted and named in the toast.
-- Docs opens RTF, Markdown and EPUB through the same *Open file* picker. RTF
-  keeps paragraphs, bold/italic/underline, bullets, numbered items and simple
-  tables; EPUB follows the reading order and brings chapter pictures in under
-  the Docs image budget; a DRM-locked book is refused.
+  and one registry (`js/importers.js`) choose the reader: Word, Excel and
+  PowerPoint containers (including macro-enabled and template extensions),
+  OpenDocument, RTF, EPUB, plain text, HTML, CSV/TSV and the formats above. A
+  new format plugs into the same dialog.
 - Docs exports Markdown (`.md`) and reads it back, so headings, emphasis, code,
   lists, quotes, tables and links survive the round trip.
-- Sheets opens Excel 97-2003 (`.xls`), Excel binary (`.xlsb`), dBase
-  (`.dbf`), Lotus 1-2-3 (`.wk1`) and SYLK (`.slk`) workbooks. Values, sheet
-  names, merges, simple styles and dates are kept where the format carries
-  them; the import summary names what was not kept.
-- Slides can import a PDF as editable text. A dependency-free reader expands
-  the cross-reference table or stream, the page tree, Flate content streams and
-  fonts (ToUnicode or WinAnsi), then puts the text in the slide title and body,
-  pictures in free-placed layers and painted paths in one vector layer. Text
-  flows into the slide body, so the original line positions are not rebuilt as
-  free text boxes; forms, annotations and clipping are not imported. Encrypted
-  PDFs are refused; scanned or unreadable pages still fall back to page images.
 - `test/fixtures/` holds a real DOCX, XLSX, PPTX, PDF, CSV, text, HTML,
   Markdown, ODF, RTF and EPUB sample, plus legacy Office samples.
   `test/layout.test.js` checks that headings, bold runs, tables, pictures,
@@ -49,6 +66,15 @@
 
 ### Fixed
 
+- `.xls` import decodes BIFF formula tokens (references, ranges, operators and
+  the common functions) instead of showing only the cached result. `.xls`
+  export writes those formulas as real `FORMULA` records.
+- PDF text outside a clip path is no longer imported as a visible box.
+- ODS export now declares `xmlns:of`, so LibreOffice evaluates an exported
+  `table:formula` such as `=SUM(B2:B2)*2` instead of showing an error.
+- Legacy `.xls`, `.xlsb`, `.dbf`, `.wk1`, `.slk`, `.ods`, `.csv` and `.tsv`
+  readers accept the new 10,000 × 256 ceiling instead of silently cutting data
+  at row 400 or column 60.
 - The theme control says "Match the system theme" and "Following the system
   theme". On Linux it no longer says it follows a Windows setting.
 
