@@ -18,6 +18,15 @@
     return root && root.App ? root.App : null;
   }
 
+  /* The VBA project is opaque bytes; the helper decides whether it fits the
+     document store and whether it is a real compound file. A reader never sees
+     or runs a macro. */
+  function vbaExtract(entries){
+    const A = app();
+    const tool = A && A.formats && A.formats.vba;
+    return tool && typeof tool.extract === "function" ? tool.extract(entries) : { project: null };
+  }
+
   function cleanExts(list){
     return (Array.isArray(list) ? list : []).map(ext =>
       String(ext || "").toLowerCase().replace(/^\./, "").trim())
@@ -242,7 +251,14 @@
       Object.keys(ctx.entries).forEach(name => {
         if(/^word\/media\//i.test(name) && !media[name]) skipped++;
       });
-      return app().apps.docs.importDocx(parts, media, labelOf(ctx.name), skipped);
+      const vba = vbaExtract(ctx.entries);
+      const meta = app().apps.docs.importDocx(parts, media, labelOf(ctx.name), skipped, vba.project);
+      if(vba.warning){
+        /* importDocx is asynchronous in the app but synchronous in tests. */
+        if(meta && typeof meta.then === "function") meta.then(() => app().toast(vba.warning));
+        else app().toast(vba.warning);
+      }
+      return meta;
     }
   });
 
@@ -256,7 +272,10 @@
         throw new Error("That file is not an Excel workbook.");
       }
       const entries = xmlParts(ctx.entries, name => /\.(xml|rels)$/i.test(name));
-      return app().apps.sheets.importEntries(entries, labelOf(ctx.name));
+      const vba = vbaExtract(ctx.entries);
+      const meta = app().apps.sheets.importEntries(entries, labelOf(ctx.name), vba.project);
+      if(vba.warning) app().toast(vba.warning);
+      return meta;
     }
   });
 
@@ -276,7 +295,10 @@
       if(typeof slides.importPptxResponse !== "function"){
         throw new Error("PowerPoint import is not ready in this build.");
       }
-      return slides.importPptxResponse({ ok: true, name: labelOf(ctx.name), parts, media });
+      const vba = vbaExtract(ctx.entries);
+      const meta = slides.importPptxResponse({ ok: true, name: labelOf(ctx.name), parts, media, vba: vba.project });
+      if(vba.warning) app().toast(vba.warning);
+      return meta;
     }
   });
 

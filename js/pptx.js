@@ -7,6 +7,7 @@
   "use strict";
 
   const App = root.App || (root.App = {});
+  const Vba = App.formats && App.formats.vba;
 
   const EMU_W = 12192000;
   const EMU_H = 6858000;
@@ -491,7 +492,10 @@
     });
 
     files.push.apply(files, media);
-    return App.Zip.build(files);
+    /* A deck that came in with a VBA project goes back out as a .pptm with the
+       same opaque bytes. Macro-free decks keep the plain .pptx package. */
+    const out = Vba && Vba.attach ? Vba.attach(files, "deck", options.vba || (deck && deck.vba)) : { files: files };
+    return App.Zip.build(out.files);
   }
 
   /* ------------------------------------------------------------ reading */
