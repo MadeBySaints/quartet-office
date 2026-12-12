@@ -3,7 +3,7 @@
 Where everything lives. Architecture and reasoning are in `wiki.md`; rules and
 commands in `AGENTS.md`.
 
-Last verified: 2026-12-12 · v3.1.0 · one app with Docs/Sheets/Slides/Photos tabs
+Last verified: 2026-12-12 · scrolling regressions checked · v3.1.0 · one app with Docs/Sheets/Slides/Photos tabs
 (Windows supported; Linux x64 is a source-built AppImage), shell navigation
 guard, contained asset
 protocol, CSP and honest save-failure state, storage meter, keyboard baseline,
@@ -37,7 +37,7 @@ Quartet Office/
 ├─ docs/screenshots/          Seeded live screenshots used by README.md
 ├─ docs/SIGNING.md            Windows signing options, current prices and the unsigned-release runbook
 ├─ js/                        Renderer (no build step, loaded in order by index.html)
-├─ test/*.test.js             node:test suites: 293 tests — ZIP, DOCX, PPTX, PDF (encryption), ODF, flat ODF, RTF, EPUB, legacy formats, 60 formulas, chart XML, format writers, VBA, migration, paths, single-app packaging, source build, format picker, layout fixtures, release docs, installer and Linux CI
+├─ test/*.test.js             node:test suites: 298 tests — ZIP, DOCX, PPTX, PDF (encryption), ODF, flat ODF, RTF, EPUB, legacy formats, 60 formulas, chart XML, format writers, VBA, migration, paths, single-app packaging, source build, format picker, layout fixtures, release docs, installer and Linux CI
 ├─ test/fixtures/             Real sample DOCX, XLSX, PPTX, PDF, CSV, text, HTML, Markdown, ODF, RTF, EPUB and legacy Office files plus their generators
 ├─ .github/workflows/checks.yml  CI: syntax, tests, portable artifact
 ├─ .github/workflows/installers.yml  CI: the installer on a clean runner; marks the installer card

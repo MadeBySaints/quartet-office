@@ -43,6 +43,8 @@ function unzipParts(bytes){
   return out;
 }
 
+const layout = { wrap: null, heights: {} };
+
 function node(tag){
   const el = {
     tagName: String(tag || "div").toUpperCase(),
@@ -52,12 +54,24 @@ function node(tag){
     classList: { add(){}, remove(){}, toggle(){}, contains(){ return false; } },
     appendChild(child){ el.children.push(child); child.parentElement = el; return child; },
     append(){ Array.from(arguments).forEach(child => el.appendChild(child)); },
-    remove(){}, addEventListener(){}, removeEventListener(){}, setAttribute(){},
+    listeners: {},
+    remove(){},
+    addEventListener(type, listener){ (el.listeners[type] || (el.listeners[type] = [])).push(listener); },
+    removeEventListener(){}, setAttribute(){},
     removeAttribute(){}, focus(){}, scrollIntoView(){}, click(){}, reset(){},
     querySelector(){ return node("span"); },
     querySelectorAll(){ return []; },
     closest(){ return null; },
-    getBoundingClientRect(){ return { top: 0, left: 0, right: 100, bottom: 30, width: 100, height: 30 }; }
+    getBoundingClientRect(){
+      const row = el.children[0] && el.children[0].dataset.row;
+      if(el.tagName === "TR" && row != null && layout.wrap){
+        let top = 40 - layout.wrap.scrollTop;
+        for(let r = 0; r < Number(row); r++) top += layout.heights[r] || 30;
+        const height = layout.heights[row] || 30;
+        return { top, bottom: top + height, left: 0, right: 100, width: 100, height };
+      }
+      return { top: 0, left: 0, right: 100, bottom: 30, width: 100, height: 30 };
+    }
   };
   let html = "";
   Object.defineProperty(el, "innerHTML", {
@@ -67,7 +81,7 @@ function node(tag){
   return el;
 }
 
-test("a workbook keeps formulas and charts through an XLSX round trip", () => {
+test("a workbook keeps formulas and charts through an XLSX round trip", async t => {
   const ids = {};
   const table = node("table");
   const wrap = node("div");
@@ -88,7 +102,8 @@ test("a workbook keeps formulas and charts through an XLSX round trip", () => {
     addEventListener(){},
     body: node("body")
   };
-  global.requestAnimationFrame = fn => { fn(); return 1; };
+  const frames = [];
+  global.requestAnimationFrame = fn => { frames.push(fn); return frames.length; };
   global.window = { addEventListener(){}, document: global.document };
   const App = {
     $, $$: () => [], store: { get(k, d){ return d; }, set(){}, del(){} },
@@ -220,4 +235,69 @@ test("a workbook keeps formulas and charts through an XLSX round trip", () => {
   assert.ok(tbody, "the grid body exists");
   assert.ok(tbody.children.length <= 92, "only the row window is in the DOM, got " +
     tbody.children.length + " rows");
+
+  layout.wrap = wrap;
+  wrap.getBoundingClientRect = () => ({ top: 0, bottom: 320, height: 320 });
+  const rowAt = r => {
+    const body = table.children.find(child => child.tagName === "TBODY");
+    return body.children.find(tr => tr.children[0].dataset.row === r);
+  };
+  function scrollTo(top){
+    wrap.scrollTop = top;
+    (wrap.listeners.scroll || []).forEach(listener => listener());
+  }
+  function openScrollBook(heights, merges){
+    layout.heights = heights || {};
+    const meta = App.files.create("sheet", "Scrolling", {
+      active: 0, rows: 400, cols: 8,
+      tabs: [{ name: "Scroll", cells: { A400: "Row 400" }, style: {}, charts: [],
+        rules: [], validations: [], merges: merges || [], widths: {}, heights: layout.heights }]
+    });
+    App.apps.sheets.open(meta.id);
+  }
+
+  await t.test("a scrollbar jump paints the last row without waiting for an animation frame", () => {
+    openScrollBook();
+    scrollTo(11759);
+    const last = rowAt(399);
+    assert.ok(last, "row 400 is rendered during the scroll event");
+    assert.equal(last.children[1].textContent, "Row 400");
+  });
+
+  await t.test("jumping back to the top replaces the bottom row window", () => {
+    openScrollBook();
+    scrollTo(11759);
+    frames.splice(0).forEach(frame => frame());
+    assert.ok(rowAt(399), "the bottom row window is active before jumping back");
+    scrollTo(0);
+    assert.ok(rowAt(1), "the first screen of rows is painted again");
+    assert.equal(rowAt(399), undefined, "the distant bottom row is no longer painted");
+  });
+
+  await t.test("scrollbar jumps account for resized rows", () => {
+    const heights = {};
+    for(let r = 0; r < 300; r++) heights[r] = 60;
+    openScrollBook(heights);
+    scrollTo(10000);
+    frames.splice(0).forEach(frame => frame());
+    assert.ok(rowAt(166), "the visible row is based on its actual height");
+  });
+
+  await t.test("rows covered by a first-column merge still anchor the window", () => {
+    openScrollBook({}, [{ r1: 0, c1: 0, r2: 119, c2: 0 }]);
+    scrollTo(3300);
+    assert.ok(rowAt(110), "a covered first column does not hide the visible row");
+  });
+
+  await t.test("spacer cells cannot become the selected spreadsheet cell", () => {
+    openScrollBook();
+    const body = table.children.find(child => child.tagName === "TBODY");
+    const spacer = body.children.find(tr => tr.className === "grid-gap grid-gap-bottom").children[0];
+    const event = {
+      target: { closest(selector){ return selector === "td" ? spacer : null; } },
+      preventDefault(){}
+    };
+    table.listeners.mousedown.forEach(listener => listener(event));
+    assert.equal(ids["#fx-ref"].textContent, "A1", "clicking a gap leaves the valid selection intact");
+  });
 });
