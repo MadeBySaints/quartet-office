@@ -3,7 +3,7 @@
 Read this first in a new session. `index.md` maps every file and every place data
 lives; `wiki.md` explains how the pieces fit together and how to verify a change.
 
-Last verified: 2026-12-12 · app version 3.1.0 · one window with Docs, Sheets,
+Last verified: 2026-12-12 · scrolling regressions checked · app version 3.1.0 · one window with Docs, Sheets,
 Slides and Photos tabs · a hardened shell (CSP, navigation
 guard, IPC sender check), theme switching, ribbon tabs, a startup that resumes
 the last program tab (or pins Docs), command palette and global file search, Docs find & replace (options and all-document
@@ -158,7 +158,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 293 tests: ZIP, DOCX, PPTX, PDF (including encryption), ODF, flat ODF, RTF, EPUB, legacy formats, 60 formula cases, chart XML, format writers, VBA, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
+npm test                  # node:test — 298 tests: ZIP, DOCX, PPTX, PDF (including encryption), ODF, flat ODF, RTF, EPUB, legacy formats, 60 formula cases, chart XML, format writers, VBA, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
 npm start                 # the app: one window with program tabs
 build.cmd                 # double-click source build: Node bootstrap, npm ci, tests, portable + installer
 build.sh                  # Linux source build: system Node 20+, npm ci, tests, AppImage
@@ -249,9 +249,10 @@ timer; Next advances the audience too, with one slide card on screen), and
 (a generated five-page PDF opens as five editable slides with text, or as five
 blank-layout image slides when the reader cannot take the text; the probe then
 calls the page-image renderer directly and checks five full-page PNGs), and
-`SMOKE_PERF {"openMs":33.2,"cells":5401,"typeMs":2.6,"lastRow":"Row 400","scrollTop":11481}`
+`SMOKE_PERF {"openMs":33.2,"cells":5401,"typeMs":2.6,"scrollEvents":1,"lastRow":"Row 400","scrollTop":11481}`
 (a 400 × 60 grid opens with a 90-row window and commits an edit under the
-card's 300 ms / 50 ms budgets; row 400 reads back after scrolling),
+card's 300 ms / 50 ms budgets; row 400 reads back after a native scroll event,
+with up to one second for rendering instead of a fixed 120 ms sleep),
 `SMOKE_DOCS {"linkSanitized":true,"linkStayed":true,"anchorStayed":true,"fileMessage":true,"openExternal":true,"imageStoredKb":43,"imageEdge":1600,"docUnder":true,"merged":true,"headerOff":true,"headerOn":true,"undoSteps":5,"docxSect":true,"docxHeader":true,"docxFooter":true,"docxLists":true,"docxImages":true,"imported":true,"importImage":true,"wholeWord":true,"matchCase":true,"allResults":5,"jumpFile":true,"jumpSelected":true}`
 (a `javascript:` link is stripped and an https link goes through the checked
 `quartet:open-external` IPC without navigating the window; a 386 KB source image
@@ -322,6 +323,10 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
 
 ## Packaging gotchas (learned the hard way)
 
+- **Hidden smoke windows must keep rendering.** The app window disables
+  background throttling only for `--smoke`, so Chromium delivers native scroll
+  events while the window stays hidden. The scrolling probe waits for row 400
+  to render and verifies that a native scroll event arrived.
 - **One build per process.** electron-builder keeps configuration state
   in-process, so `package-apps.js` and `package-installers.js` each run a single
   build and exit; do not loop several builds in one process.
@@ -443,6 +448,10 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   rebuilds that window; `SMOKE_PERF` now sees 5,401 cells, 33 ms open and 2.6 ms
   edit for the 400 × 60 case (5,401 DOM cells). Keep the empty-cell shortcut in
   `paintCell`; it is what keeps typing under the 50 ms budget.
+- **Scrolling replaces the row window during the scroll event.** The window
+  anchors to row elements, including rows covered by first-column merges, and
+  accounts for saved row heights when the scrollbar jumps past the DOM window.
+  Spacer cells are layout only and must not become the selected cell.
 - **The grid size is data.** `book.rows`/`book.cols` are stored, capped at
   10,000 × 256 (`MAX_ROWS`/`MAX_COLS`), and every sheet reader uses the same
   ceiling; `restructure()` remaps cell keys, styles, formulas, charts and

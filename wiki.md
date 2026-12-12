@@ -3,7 +3,7 @@
 How the suite works and why. Paths are in `index.md`; rules and commands in
 `AGENTS.md`.
 
-Last verified: 2026-12-12 · v3.1.0 · one window with Docs/Sheets/Slides/Photos
+Last verified: 2026-12-12 · scrolling regressions checked · v3.1.0 · one window with Docs/Sheets/Slides/Photos
 tabs, a navigation-guarded, sandboxed shell with
 a CSP and sender-checked IPC, undo/redo, a 10,000 × 256 sheet grid with 90-row
 windowing, merges, number formats, named ranges, live XLSX charts and styled
@@ -942,7 +942,8 @@ node -e "console.log(require('@electron/asar').listPackage('dist/office/win-unpa
 | XLSX opens with no colours or borders | The styles registry is serialised after the sheets; if a fill/border/format is missing, check `xl/styles.xml` first and confirm the cell carries `s="n"`. Font colour is not stored (only bold/italic/underline). |
 | Email says sign-in failed | Use an app password where the provider requires one, choose STARTTLS on 587 or TLS on 465 (not `none`), and make sure the From address is one the server accepts. A server without STARTTLS on that port is refused rather than sending in clear text. |
 | A cross-sheet formula shows `#REF!` | The sheet name must exist (quotes around names with spaces: `='Q4 plan'!A1`). A renamed sheet makes the old reference `#REF!`; the formula is not rewritten on rename. A row or column outside the 10,000 × 256 grid is also `#REF!`. |
-| The sheet scrolls past the painted rows | The grid paints a 90-row window plus spacers. `windowScroll()` rebuilds it on scroll; if a row is blank, check that `renderWindow()` ran and that the row's `cells[r]` entry exists before painting. |
+| The sheet scrolls past the painted rows | The grid paints a 90-row window plus spacers. `windowScroll()` rebuilds during the scroll event, using row elements as anchors and saved heights for jumps beyond the rendered window. Check both top and bottom jumps, resized rows and first-column merges. Spacer cells must never enter the selection. |
+| The scrolling smoke check misses row 400 | Hidden `--smoke` windows disable background throttling. The probe waits up to one second for a native scroll event and the last row instead of assuming a 120 ms sleep is sufficient. Inspect `scrollEvents` and `lastRow` in `SMOKE_PERF`. |
 | A chart imported from XLSX has no values | The chart part had no numeric cache and its `c:f` reference is outside the sheet or names an unknown sheet. `resolveImportedSpec()` resolves readable refs; otherwise the import counts it in `chartsSkipped`. |
 | An exported `.ppt` is missing | That format is not offered on purpose. Export `.pptx` or `.odp`; Quartet has no reliable PowerPoint 97 binary writer. |
 | A macro-enabled file exports without its VBA | The project was over 2 MB, was not a compound file, or the target is ODF/RTF/EPUB, which cannot carry VBA. Use `.docm`/`.xlsm`/`.pptm`; macros are never run. |

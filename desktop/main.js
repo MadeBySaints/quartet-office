@@ -337,6 +337,8 @@ function createWindow(){
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      // Hidden smoke windows still need rendering and native scroll events.
+      backgroundThrottling: !smoke,
       sandbox: true,
       spellcheck: true
     }
@@ -1559,9 +1561,17 @@ async function runSmoke(win){
       var t3 = performance.now();
       out.typeMs = Math.round((t3 - t2) * 10) / 10;
       var wrap = document.querySelector(".sheet-wrap");
+      out.scrollEvents = 0;
+      var countScroll = function(){ out.scrollEvents++; };
+      wrap.addEventListener("scroll", countScroll);
       wrap.scrollTop = wrap.scrollHeight;
-      await new Promise(function(done){ setTimeout(done, 120); });
-      var last = document.querySelector('#sheet td[data-r="399"][data-c="0"]');
+      var last = null;
+      for(var attempt = 0; attempt < 40; attempt++){
+        await new Promise(function(done){ setTimeout(done, 25); });
+        last = document.querySelector('#sheet td[data-r="399"][data-c="0"]');
+        if(last && last.textContent === "Row 400") break;
+      }
+      wrap.removeEventListener("scroll", countScroll);
       out.lastRow = last ? last.textContent : "";
       out.scrollTop = wrap.scrollTop;
       App.Files.remove(book.id);
@@ -1821,7 +1831,7 @@ async function runSmoke(win){
     sheetCards.ruleXml === true && sheetCards.validationXml === true &&
     sheetCards.chartPart === true && sheetCards.chartRel === true &&
     !!sheetPerf && sheetPerf.cells > 0 && sheetPerf.cells <= 6000 && sheetPerf.openMs < 300 &&
-    sheetPerf.typeMs < 50 && sheetPerf.lastRow === "Row 400" &&
+    sheetPerf.typeMs < 50 && sheetPerf.scrollEvents > 0 && sheetPerf.lastRow === "Row 400" &&
     !!photos && photos.fabric === true && photos.opened === true &&
     photos.objects >= 2 && photos.adjusted === true && photos.png === true &&
     photos.bytes > 200 && photos.undo === true &&

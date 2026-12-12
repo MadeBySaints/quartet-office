@@ -66,6 +66,11 @@
 
 ### Fixed
 
+- Spreadsheet scrollbar jumps repaint the row window immediately, including
+  jumps back to the top, resized rows and merged first-column cells. Spacer
+  cells no longer corrupt the selection when clicked or dragged across.
+- The hidden scrolling smoke check keeps rendering enabled and waits for a
+  native scroll event and row 400 instead of using a fixed 120 ms delay.
 - `.xls` import decodes BIFF formula tokens (references, ranges, operators and
   the common functions) instead of showing only the cached result. `.xls`
   export writes those formulas as real `FORMULA` records.

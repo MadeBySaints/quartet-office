@@ -135,6 +135,7 @@
 
   let rowWindow = { start: 0, end: 0 };
   let renderedRows = [];
+  const rowElements = [];
   let rendering = false;
 
   function rowHeight(r){
@@ -183,6 +184,7 @@
       row.push(td);
     }
     cells[r] = row;
+    rowElements[r] = tr;
     renderedRows.push(r);
     tbody.appendChild(tr);
   }
@@ -232,6 +234,7 @@
     }
 
     cells.length = 0;
+    rowElements.length = 0;
     renderedRows = [];
     const tbody = document.createElement("tbody");
     const heights = (sheet && sheet.heights) || {};
@@ -261,20 +264,23 @@
     const top = box.top + 26;
     let seen = null;
     for(const r of renderedRows){
-      if(r === 0 && table.classList.contains("frozen")) continue;
-      const row = cells[r];
-      const td = row && row[0];
-      if(!td) continue;
-      const rect = td.parentElement.getBoundingClientRect();
-      if(rect.bottom > top + 2){ seen = { r: r, td: td }; break; }
+      if(r < rowWindow.start) continue;
+      const tr = rowElements[r];
+      const rect = tr.getBoundingClientRect();
+      if(rect.bottom > top + 2 && rect.top < box.bottom){ seen = { r: r, tr: tr }; break; }
     }
     if(!seen){
-      /* A scrollbar drag can jump past every rendered row. Estimate the row
-         from the scroll offset and rebuild around it. */
-      const estimate = Math.max(0, Math.min(ROWS - 1,
-        Math.floor((wrapEl.scrollTop - 26 - 14) / DEFAULT_ROW_H)));
-      if(!renderedRows.length || estimate < rowWindow.start || estimate > rowWindow.end){
-        buildGrid(Math.max(0, estimate - 10));
+      /* A scrollbar drag can jump above or below every rendered row. Row 0
+         stays in the DOM, so its position and the saved row heights locate
+         the target even when rows have been resized. */
+      let offset = Math.max(0, top - rowElements[0].getBoundingClientRect().top);
+      let target = 0;
+      while(target < ROWS - 1 && offset >= rowHeight(target)){
+        offset -= rowHeight(target);
+        target++;
+      }
+      if(target < rowWindow.start || target > rowWindow.end){
+        buildGrid(Math.max(0, Math.min(target - 10, ROWS - WINDOW_ROWS)));
         recomputeAll();
         paintSelection();
       }
@@ -282,22 +288,19 @@
     }
     if(seen.r === 0) return;
     if(seen.r > rowWindow.start + 2 && seen.r < rowWindow.end - 8) return;
-    const before = seen.td.parentElement.getBoundingClientRect().top;
+    const before = seen.tr.getBoundingClientRect().top;
     const start = Math.max(0, Math.min(seen.r - 10, ROWS - WINDOW_ROWS));
     buildGrid(start);
     recomputeAll();
     paintSelection();
-    const row = cells[seen.r];
-    if(row && row[0]) wrapEl.scrollTop += row[0].parentElement.getBoundingClientRect().top - before;
+    wrapEl.scrollTop += rowElements[seen.r].getBoundingClientRect().top - before;
   }
 
   const wrapEl = document.querySelector(".sheet-wrap");
-  let scrollTick = 0;
   if(wrapEl){
-    wrapEl.addEventListener("scroll", () => {
-      if(scrollTick) return;
-      scrollTick = requestAnimationFrame(() => { scrollTick = 0; windowScroll(); });
-    }, { passive: true });
+    /* Scroll events are already delivered with the browser's rendering cycle.
+       Paint here instead of relying on a later (possibly suspended) frame. */
+    wrapEl.addEventListener("scroll", windowScroll, { passive: true });
   }
 
   buildGrid();
@@ -633,7 +636,7 @@
     }
 
     const td = e.target.closest("td");
-    if(!td) return;
+    if(!td || td.dataset.r == null || td.dataset.c == null) return;
     const r = +td.dataset.r, c = +td.dataset.c;
     if(e.shiftKey){
       sel.fr = r;
@@ -650,7 +653,7 @@
 
   table.addEventListener("dblclick", e => {
     const td = e.target.closest("td");
-    if(!td || editing) return;
+    if(!td || td.dataset.r == null || td.dataset.c == null || editing) return;
     startEdit(+td.dataset.r, +td.dataset.c, null);
   });
 
@@ -658,7 +661,7 @@
     if(!dragging || editing || !fileId) return;
     const el = document.elementFromPoint(e.clientX, e.clientY);
     const td = el && el.closest ? el.closest("#sheet td") : null;
-    if(!td) return;
+    if(!td || td.dataset.r == null || td.dataset.c == null) return;
     const r = +td.dataset.r, c = +td.dataset.c;
     if(r === sel.fr && c === sel.fc) return;
     sel.fr = r;
