@@ -137,11 +137,11 @@
       const cells = {};
       const lines = page.lines || [];
       lines.forEach((line, row) => {
-        if(row >= 400){ dropped++; return; }
+        if(row >= 10000){ dropped++; return; }
         if(!line.text) return;
         cells["A" + (row + 1)] = line.text;
       });
-      const used = Math.min(400, lines.length);
+      const used = Math.min(10000, lines.length);
       tabs.push({
         name: "Page " + (pageIndex + 1), cells: cells, style: {}, charts: [], rules: [],
         validations: [], merges: [], widths: {}, heights: {},
@@ -200,7 +200,7 @@
           html: parts.map(text => "<p>" + esc(text) + "</p>").join(""), label: labelOf(ctx.name) };
       }
       const cells = {};
-      const kept = parts.slice(0, 400);
+      const kept = parts.slice(0, 10000);
       kept.forEach((text, row) => { cells["A" + (row + 1)] = text; });
       return {
         kind: "sheet", preview: false, label: labelOf(ctx.name), dropped: parts.length - kept.length,
