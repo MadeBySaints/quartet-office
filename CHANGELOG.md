@@ -4,6 +4,13 @@
 
 ### Added
 
+- More formats open through the same *Open file* picker: flat OpenDocument
+  (`.fodt`/`.fods`/`.fodp`) through the existing ODF reader; ODF Draw (`.odg`)
+  as a deck of pages (vector shapes are counted and skipped); Pages, Numbers and
+  Keynote (`.pages`/`.numbers`/`.key`) from legacy `index.xml` text or, for a
+  modern IWA package, its embedded preview PDF; and WordPerfect (`.wpd`)
+  paragraphs (formatting is skipped). Macro-enabled Excel and PowerPoint
+  templates (`.xltm`/`.potm`) open through the existing readers.
 - Word 97-2003 (`.doc`, `.dot`) opens through *Open file* as editable text.
   Paragraphs and field results are kept; table layout, pictures and fields are
   counted and named as dropped.

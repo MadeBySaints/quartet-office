@@ -633,6 +633,19 @@ order, title and body text, notes, picture geometry and simple tables. The
 shell already expanded the package, so a reader never touches a path.
 Unsupported objects are counted and named in the toast, never guessed.
 
+**Flat files and drawings reuse those readers.** A flat OpenDocument file
+(`.fodt`/`.fods`/`.fodp`) is one XML document rather than a ZIP;
+`js/formats/flat-odf.js` detects its body and hands the same text to
+`Odf.readText`, `readSheet` or `readDeck` as both content and styles. An `.odg`
+drawing has the same `draw:page` vocabulary as a presentation, so
+`js/formats/odg.js` opens its pages as slides and counts line/path/circle
+shapes as skipped vectors. A `.pages`/`.numbers`/`.key` package is read from
+its legacy `index.xml`/`index.apxl` when present. Newer IWA packages are not
+parsed: their embedded `preview.pdf` goes through the PDF reader, so the result
+is real pages and editable text, not a native iWork document. `.wpd` extracts
+WordPerfect 5.x/6+ paragraphs and skips formatting. Every one of these says
+what it left behind in the import toast.
+
 **Legacy spreadsheets are read, not converted.** `.xls` is a BIFF8 stream in a
 Compound File (`js/formats/cfb.js`); `js/formats/xls.js` keeps sheet names,
 values, cached formula results, merges, basic fonts and date formats. `.xlsb`

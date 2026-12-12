@@ -3,11 +3,11 @@
 Read this first in a new session. `index.md` maps every file and every place data
 lives; `wiki.md` explains how the pieces fit together and how to verify a change.
 
-Last verified: 2026-12-11 · app version 3.1.0 · one window with Docs, Sheets,
+Last verified: 2026-12-12 · app version 3.1.0 · one window with Docs, Sheets,
 Slides and Photos tabs · a hardened shell (CSP, navigation
 guard, IPC sender check), theme switching, ribbon tabs, a startup that resumes
 the last program tab (or pins Docs), command palette and global file search, Docs find & replace (options and all-document
-results), safe links, image budgeting, table tools, `.docx` import/export, RTF/Markdown/EPUB import and Markdown export,
+results), safe links, image budgeting, table tools, `.docx` import/export, RTF/Markdown/EPUB import and Markdown export, flat OpenDocument, ODF Draw, Pages/Numbers/Keynote and WordPerfect import,
 Sheets fills/borders/merges/named ranges/number formats/cross-sheet formulas,
 Excel-style formula errors, a 60-case formula regression suite, measured 400 × 60
 painting, per-range data validation, snapshot undo for every write, and
@@ -110,6 +110,10 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | RTF, Markdown and EPUB text documents | `js/formats/rtf.js`, `js/formats/markdown.js`, `js/formats/epub.js` (tested by `test/rtf.test.js`, `test/markdown.test.js`, `test/epub.test.js`) |
 | Legacy compound files (`.doc`, `.xls`, `.ppt`, `.pps`) | `js/formats/cfb.js` (tested by `test/cfb.test.js`) |
 | OpenDocument import (`.odt`/`.ott`, `.ods`/`.ots`, `.odp`/`.otp`) | `js/formats/odf.js` (tested by `test/odf.test.js`) |
+| Flat OpenDocument import (`.fodt`/`.fods`/`.fodp`) | `js/formats/flat-odf.js` (tested by `test/more-formats.test.js`) |
+| ODF Draw import (`.odg`) | `js/formats/odg.js` (tested by `test/more-formats.test.js`) |
+| Pages/Numbers/Keynote import (`.pages`/`.numbers`/`.key`) | `js/formats/iwork.js` (tested by `test/more-formats.test.js`) |
+| WordPerfect import (`.wpd`) | `js/formats/wpd.js` (tested by `test/more-formats.test.js`) |
 | Legacy spreadsheets (`.xls`, `.xlsb`, `.dbf`, `.wk1`, `.slk`) | `js/formats/xls.js`, `xlsb.js`, `dbf.js`, `wk1.js`, `slk.js`; shared creation in `legacy-sheets.js` |
 | Word 97-2003 text import (`.doc`, `.dot`) | `js/formats/doc.js` (tested by `test/doc.test.js`) |
 | PowerPoint 97-2003 text import (`.ppt`, `.pps`) | `js/formats/ppt.js` (tested by `test/ppt.test.js`) |
@@ -145,7 +149,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 222 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
+npm test                  # node:test — 235 tests: ZIP, DOCX, PPTX, PDF, ODF, flat ODF, ODF Draw, iWork, WordPerfect, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
 npm start                 # the app: one window with program tabs
 build.cmd                 # double-click source build: Node bootstrap, npm ci, tests, portable + installer
 build.sh                  # Linux source build: system Node 20+, npm ci, tests, AppImage
@@ -467,6 +471,15 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   `js/formats/` loaded after it) turns those into a document, workbook or deck.
   Register the extensions instead of adding another picker. The shell caps a
   pick at 120 MB, an expanded archive at 256 MB and 5000 parts.
+- **Extra readers have named limits.** Flat ODF hands its single XML document to
+  the ODF reader as both content and styles, so it keeps exactly what the
+  packaged readers keep. `.odg` turns drawing pages into slides and counts
+  vector shapes as skipped. A legacy iWork package is read from
+  `index.xml`/`index.apxl` text; a modern IWA package has no public schema here,
+  so Quartet uses its embedded `preview.pdf` through the PDF reader and never
+  claims a native parse. `.wpd` extracts paragraphs from WordPerfect 5.x/6+ and
+  skips formatting. Keep those limits in the toast rather than inventing
+  structure.
 - **DOCX import is structural, not a converter.** `quartet:docx-pick` expands
   the container in the main process and sends only document/styles/numbering/
   header/footer XML plus PNG/JPEG/GIF/BMP/SVG media as data URLs. `js/docx.js`

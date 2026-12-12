@@ -36,8 +36,8 @@ Quartet Office/
 ├─ docs/screenshots/          Seeded live screenshots used by README.md
 ├─ docs/SIGNING.md            Windows signing options, current prices and the unsigned-release runbook
 ├─ js/                        Renderer (no build step, loaded in order by index.html)
-├─ test/*.test.js             node:test suites: 222 tests — ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formulas, migration, paths, single-app packaging, source build, format picker, layout fixtures, release docs, installer and Linux CI
-├─ test/fixtures/             Real sample DOCX, XLSX, PPTX, PDF, CSV, text, HTML, Markdown, ODF, RTF, EPUB and legacy Office files plus their generators
+├─ test/*.test.js             node:test suites: 235 tests — ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formulas, migration, paths, single-app packaging, source build, format picker, layout fixtures, release docs, installer and Linux CI
+├─ test/fixtures/             Real sample DOCX, XLSX, PPTX, PDF, CSV, text, HTML, Markdown, ODF, flat ODF, ODF Draw, RTF, EPUB and legacy Office files plus their generators
 ├─ .github/workflows/checks.yml  CI: syntax, tests, portable artifact
 ├─ .github/workflows/installers.yml  CI: the installer on a clean runner; marks the installer card
 ├─ .github/workflows/linux.yml  CI: the Linux AppImage on a clean Ubuntu runner
@@ -69,6 +69,10 @@ and precede any import/export.
 | --- | --- | --- |
 | `js/theme-boot.js` | — | Pre-paint theme bootstrap: reads `quartet.theme` and sets `data-theme`/`data-theme-pref` before the stylesheet paints |
 | `js/formats/odf.js` | `App.odf` | Dependency-free OpenDocument reader: `readText` (ODT/OTT → editable HTML), `readSheet` (ODS/OTS → workbook tabs, including formula translation, repeats and merges), `readDeck` (ODP/OTP → slides with notes, pictures and tables); DOM-free and tested by `test/odf.test.js` |
+| `js/formats/flat-odf.js` | `App.formats.flatOdf` | Flat OpenDocument (`.fodt`/`.fods`/`.fodp`) reader: detects the body and runs the one XML document through the ODF reader as content and styles; tested by `test/more-formats.test.js` |
+| `js/formats/odg.js` | `App.formats.odg` | OpenDocument drawing (`.odg`) reader: drawing pages become slides with text, pictures and tables; vector shapes are counted and skipped; tested by `test/more-formats.test.js` |
+| `js/formats/iwork.js` | `App.formats.iwork` | Pages/Numbers/Keynote reader: legacy `index.xml`/`index.apxl` text, or a modern IWA package through its embedded `preview.pdf`; tested by `test/more-formats.test.js` |
+| `js/formats/wpd.js` | `App.formats.wpd` | WordPerfect 5.x/6+ reader: paragraphs from a WPC stream or the `PerfectOffice_MAIN` stream; formatting is skipped; tested by `test/more-formats.test.js` |
 | `js/formats/doc.js` | `App.formats.doc` | Word 97-2003 (`.doc`, `.dot`) reader: FIB, table stream, CLX piece table, cp1252/UTF-16 pieces, paragraphs, field results; counts dropped tables, pictures and fields |
 | `js/formats/ppt.js` | `App.formats.ppt` | PowerPoint 97-2003 (`.ppt`, `.pps`) reader: record tree, Slide records and `SlideListWithText` order, title/body text atoms; counts dropped shapes and pictures |
 | `js/formats/cfb.js` | `App.formats.cfb` | Compound File Binary reader for legacy `.doc`, `.xls`, `.ppt` and `.pps`: FAT, mini stream and directory; `parse(bytes).stream(name)`; DOM-free and tested by `test/cfb.test.js` |

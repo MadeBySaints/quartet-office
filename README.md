@@ -38,13 +38,14 @@ Write long-form documents with headings, lists, tables, images and links. Find
 and replace across the open document or every document; insert images with an
 automatic size budget; export to Word (`.docx`), Markdown, HTML, plain text or
 PDF; import Word documents with headings, runs, lists, tables and pictures,
-plus RTF, Markdown and EPUB books.
+plus RTF, Markdown, EPUB, flat OpenDocument, Pages and WordPerfect text.
 
 ### Sheets
 
 Build workbooks with formulas, named ranges, cross-sheet references, formats,
 borders, merged cells, frozen rows, conditional formatting and list/number
-validation. Import styled `.xlsx` files and export workbooks with styles,
+validation. Import styled `.xlsx`, `.ods`/`.fods`, Numbers and legacy `.xls`
+workbooks and export workbooks with styles,
 merges, rules and validation. PDF and CSV export are included; charts that a
 spreadsheet format cannot carry are reported instead of silently dropped.
 
@@ -53,7 +54,8 @@ spreadsheet format cannot carry are reported instead of silently dropped.
 Create decks with a deck master, per-layout overrides, rich text, images, tables,
 element builds and transitions. Present in a separate presenter window with
 speaker notes, next-slide preview and a timer. Export to PowerPoint (`.pptx`),
-PDF or HTML; import PowerPoint decks with themes, layouts and grouped pictures.
+PDF or HTML; import PowerPoint decks with themes, layouts and grouped pictures,
+plus ODP, ODF Draw and Keynote decks.
 
 ### Photos
 
@@ -206,6 +208,8 @@ every Microsoft Office feature:
   maintainer-signed binary instead.
 - DOCX/PPTX/XLSX import is structural, not lossless. Themes, masters, effects,
   charts, SmartArt and unsupported media may be dropped or reported.
+- Modern Pages/Numbers/Keynote packages open through their embedded preview
+  PDF, not a native IWA parse; `.odg` vectors and `.wpd` formatting are skipped.
 - XLSX export carries values, styles, merges, conditional rules and validation;
   charts are reported as not exported.
 - There is no real-time collaboration, cloud storage or automatic updater yet.
