@@ -230,9 +230,8 @@ test("Excel 97 output is a compound workbook with values, formulas and merges", 
   assert.equal(sheets[0].name, "Budget");
   assert.equal(sheets[0].cells.A2, "Alpha");
   assert.equal(sheets[0].cells.B2, "7");
-  assert.equal(sheets[0].cells.B3, "14", "this branch reads the cached result");
-  assert.equal(sheets[0].cells.E2, "1", "COUNTIF is present as a cached result");
-  assert.ok(W.biffFormula('=COUNTIF(B2:B3,">7")').length > 0, "COUNTIF has a BIFF function id");
+  assert.equal(sheets[0].cells.B3, "=SUM(B2:B2)*2", "the formula survives, not only its cache");
+  assert.equal(sheets[0].cells.E2, '=COUNTIF(B2:B3,">7")', "COUNTIF has a BIFF function id");
   assert.deepEqual(sheets[0].merges, ["A1:B1"]);
   assert.ok(W.biffFormula("=SUM(B2:B2)*2").length > 0);
   assert.equal(W.biffFormula("=A1:unknowable("), null);

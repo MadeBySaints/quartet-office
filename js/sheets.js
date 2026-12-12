@@ -2,8 +2,10 @@
   "use strict";
   const { $, $$, store, files, toast, flash, ui, download } = App;
 
-  /* The grid grows: these are only the limits of what the app will hold. */
-  const MIN_ROWS = 8, MAX_ROWS = 400, MIN_COLS = 4, MAX_COLS = 60;
+  /* The grid holds up to 10,000 x 256. Only a window of rows is in the DOM, so
+     the cap no longer decides how much work a scroll costs. */
+  const MIN_ROWS = 8, MAX_ROWS = 10000, MIN_COLS = 4, MAX_COLS = 256;
+  const WINDOW_ROWS = 90, DEFAULT_ROW_H = 30;
   let COLS = 12, ROWS = 40;
 
   const homeEl = $("#sheets-home");
@@ -130,11 +132,67 @@
     return sides.join(",");
   }
 
-  function buildGrid(){
-    cells.length = 0;
+  let rowWindow = { start: 0, end: 0 };
+  let renderedRows = [];
+  let rendering = false;
+
+  function rowHeight(r){
+    const t = tab();
+    const h = t && t.heights ? Number(t.heights[r]) : 0;
+    return isFinite(h) && h > 0 ? h : DEFAULT_ROW_H;
+  }
+
+  function heightBetween(from, to){
+    let total = 0;
+    for(let r = from; r <= to; r++) total += rowHeight(r);
+    return total;
+  }
+
+  function addSpacer(tbody, height, kind){
+    if(height <= 0) return;
+    const tr = document.createElement("tr");
+    tr.className = "grid-gap grid-gap-" + kind;
+    const td = document.createElement("td");
+    td.colSpan = COLS + 1;
+    td.style.cssText = "height:" + height + "px;padding:0;border:0;background:transparent";
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+
+  function addRow(tbody, r, sheet, heights){
+    const tr = document.createElement("tr");
+    if(heights[r]) tr.style.height = heights[r] + "px";
+    const rh = document.createElement("th");
+    rh.className = "rowhead";
+    rh.textContent = r + 1;
+    rh.dataset.row = r;
+    tr.appendChild(rh);
+    const row = [];
+    for(let c = 0; c < COLS; c++){
+      const merge = mergeAt(sheet, r, c);
+      if(merge && !isMergeAnchor(merge, r, c)){ row.push(null); continue; }
+      const td = document.createElement("td");
+      td.dataset.r = r;
+      td.dataset.c = c;
+      if(merge){
+        td.rowSpan = merge.r2 - merge.r1 + 1;
+        td.colSpan = merge.c2 - merge.c1 + 1;
+      }
+      tr.appendChild(td);
+      row.push(td);
+    }
+    cells[r] = row;
+    renderedRows.push(r);
+    tbody.appendChild(tr);
+  }
+
+  /* Build the header and a window of rows. Row 0 is always first in tbody so
+     the frozen-row CSS still pins it; a spacer row keeps the scroll height of
+     every row that is not in the DOM. */
+  function buildGrid(start){
+    rendering = true;
     table.innerHTML = "";
     const sheet = tab();
-    const merges = sheet ? mergesOf(sheet) : [];
     const widths = (sheet && sheet.widths) || {};
 
     const group = document.createElement("colgroup");
@@ -162,34 +220,83 @@
     thead.appendChild(htr);
     table.appendChild(thead);
 
+    let first = Math.max(0, Math.min(ROWS - 1, Math.round(Number(start) || 0)));
+    let end = Math.min(ROWS - 1, first + WINDOW_ROWS - 1);
+    /* A merge that starts above the window keeps its anchor row; without it
+       the covered cells would be missing and every later column would move. */
+    if(sheet){
+      mergesOf(sheet).forEach(m => {
+        if(m.r2 >= first && m.r1 <= end && m.r1 < first) first = m.r1;
+      });
+    }
+
+    cells.length = 0;
+    renderedRows = [];
     const tbody = document.createElement("tbody");
     const heights = (sheet && sheet.heights) || {};
-    for(let r = 0; r < ROWS; r++){
-      const tr = document.createElement("tr");
-      if(heights[r]) tr.style.height = heights[r] + "px";
-      const rh = document.createElement("th");
-      rh.className = "rowhead";
-      rh.textContent = r + 1;
-      rh.dataset.row = r;
-      tr.appendChild(rh);
-      const row = [];
-      for(let c = 0; c < COLS; c++){
-        const merge = mergeAt(sheet, r, c);
-        if(merge && !isMergeAnchor(merge, r, c)){ row.push(null); continue; }
-        const td = document.createElement("td");
-        td.dataset.r = r;
-        td.dataset.c = c;
-        if(merge){
-          td.rowSpan = merge.r2 - merge.r1 + 1;
-          td.colSpan = merge.c2 - merge.c1 + 1;
-        }
-        tr.appendChild(td);
-        row.push(td);
-      }
-      cells.push(row);
-      tbody.appendChild(tr);
+    if(first > 0){
+      addRow(tbody, 0, sheet, heights);
+      addSpacer(tbody, heightBetween(1, first - 1), "top");
     }
+    for(let r = first; r <= end; r++) addRow(tbody, r, sheet, heights);
+    if(end < ROWS - 1) addSpacer(tbody, heightBetween(end + 1, ROWS - 1), "bottom");
     table.appendChild(tbody);
+    rowWindow = { start: first, end: end };
+    rendering = false;
+  }
+
+  function ensureRow(r){
+    if(cells[r]) return true;
+    if(!fileId) return false;
+    const start = Math.max(0, Math.min(r - 10, ROWS - WINDOW_ROWS));
+    buildGrid(start);
+    recomputeAll();
+    return !!cells[r];
+  }
+
+  function windowScroll(){
+    if(rendering || editing || !fileId || !renderedRows.length) return;
+    const box = wrapEl.getBoundingClientRect();
+    const top = box.top + 26;
+    let seen = null;
+    for(const r of renderedRows){
+      if(r === 0 && table.classList.contains("frozen")) continue;
+      const row = cells[r];
+      const td = row && row[0];
+      if(!td) continue;
+      const rect = td.parentElement.getBoundingClientRect();
+      if(rect.bottom > top + 2){ seen = { r: r, td: td }; break; }
+    }
+    if(!seen){
+      /* A scrollbar drag can jump past every rendered row. Estimate the row
+         from the scroll offset and rebuild around it. */
+      const estimate = Math.max(0, Math.min(ROWS - 1,
+        Math.floor((wrapEl.scrollTop - 26 - 14) / DEFAULT_ROW_H)));
+      if(!renderedRows.length || estimate < rowWindow.start || estimate > rowWindow.end){
+        buildGrid(Math.max(0, estimate - 10));
+        recomputeAll();
+        paintSelection();
+      }
+      return;
+    }
+    if(seen.r === 0) return;
+    if(seen.r > rowWindow.start + 2 && seen.r < rowWindow.end - 8) return;
+    const before = seen.td.parentElement.getBoundingClientRect().top;
+    const start = Math.max(0, Math.min(seen.r - 10, ROWS - WINDOW_ROWS));
+    buildGrid(start);
+    recomputeAll();
+    paintSelection();
+    const row = cells[seen.r];
+    if(row && row[0]) wrapEl.scrollTop += row[0].parentElement.getBoundingClientRect().top - before;
+  }
+
+  const wrapEl = document.querySelector(".sheet-wrap");
+  let scrollTick = 0;
+  if(wrapEl){
+    wrapEl.addEventListener("scroll", () => {
+      if(scrollTick) return;
+      scrollTick = requestAnimationFrame(() => { scrollTick = 0; windowScroll(); });
+    }, { passive: true });
   }
 
   buildGrid();
@@ -254,20 +361,24 @@
 
   function recomputeAll(){
     if(!fileId) return;
-    for(let r = 0; r < ROWS; r++) for(let c = 0; c < COLS; c++) paintCell(r, c);
+    renderedRows.forEach(r => {
+      for(let c = 0; c < COLS; c++) paintCell(r, c);
+    });
   }
 
   function paintSelection(){
     const R = rect();
-    for(let r = 0; r < ROWS; r++){
+    renderedRows.forEach(r => {
+      const row = cells[r];
+      if(!row) return;
       for(let c = 0; c < COLS; c++){
-        const td = cells[r][c];
+        const td = row[c];
         if(!td) continue;
         const inside = r >= R.r1 && r <= R.r2 && c >= R.c1 && c <= R.c2;
         td.classList.toggle("sel", inside);
         td.classList.toggle("focus", inside && r === sel.fr && c === sel.fc);
       }
-    }
+    });
     $$("#sheet thead th[data-col]").forEach(th => {
       const c = +th.dataset.col;
       th.classList.toggle("sel", c >= R.c1 && c <= R.c2);
@@ -334,7 +445,7 @@
     sel.fc = Math.min(sel.fc, COLS - 1); sel.ac = Math.min(sel.ac, COLS - 1);
     editing = false;
     editingRef = null;
-    buildGrid();
+    buildGrid(rowWindow.start);
     return true;
   }
 
@@ -402,6 +513,7 @@
 
   function startEdit(r, c, initial){
     if(editing || !fileId) return;
+    if(!ensureRow(r)) return;
     const anchor = anchorOf(r, c);
     r = anchor.r;
     c = anchor.c;
@@ -474,9 +586,11 @@
     sel.fr = next.r;
     sel.fc = next.c;
     if(!extend){ sel.ar = sel.fr; sel.ac = sel.fc; }
+    ensureRow(sel.fr);
     paintSelection();
     syncBar();
-    const td = cells[sel.fr][sel.fc];
+    const row = cells[sel.fr];
+    const td = row ? row[sel.fc] : null;
     if(td && td.scrollIntoView) td.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
@@ -484,7 +598,6 @@
     const R = rect();
     for(let r = R.r1; r <= R.r2; r++){
       for(let c = R.c1; c <= R.c2; c++){
-        if(!cells[r] || !cells[r][c]) continue;
         setCell(refOf(r, c), "");
         const t = tab();
         if(t.style[refOf(r, c)]) delete t.style[refOf(r, c)];
@@ -821,6 +934,8 @@
     if(!book || i === book.active) return;
     book.active = i;
     sel = { ar: 0, ac: 0, fr: 0, fc: 0 };
+    buildGrid(0);
+    if(wrapEl) wrapEl.scrollTop = 0;
     recomputeAll();
     paintSelection();
     syncBar();
@@ -834,6 +949,8 @@
     book.tabs.push(blankTab("Sheet" + (book.tabs.length + 1)));
     book.active = book.tabs.length - 1;
     sel = { ar: 0, ac: 0, fr: 0, fc: 0 };
+    buildGrid(0);
+    if(wrapEl) wrapEl.scrollTop = 0;
     recomputeAll();
     paintSelection();
     syncBar();
@@ -852,6 +969,8 @@
       if(!yes) return;
       book.tabs.splice(i, 1);
       book.active = Math.max(0, Math.min(book.active, book.tabs.length - 1));
+      buildGrid(0);
+      if(wrapEl) wrapEl.scrollTop = 0;
       recomputeAll();
       paintSelection();
       syncBar();
@@ -876,6 +995,14 @@
   }
 
   function specFor(t, chart){
+    /* An imported chart may carry literal data or several source ranges that
+       no single rectangle describes. Its own spec then wins over the range. */
+    if(chart.spec && Array.isArray(chart.spec.series)){
+      return Object.assign({}, chart.spec, {
+        type: chart.type || chart.spec.type,
+        title: chart.title || chart.spec.title || "Chart"
+      });
+    }
     const box = boxOf(chart.range);
     const fallback = { type: chart.type, categories: [], series: [], title: chart.title || "Chart" };
     if(!box) return fallback;
@@ -1297,11 +1424,11 @@
           if(st.bg || st.bd) line += '<c r="' + ref + '"' + attr + "/>";
           continue;
         }
-        let value = text;
         if(text.charAt(0) === "="){
-          const v = valueIn(t, ref);
-          value = Formula.isError(v) ? "" : String(v);
+          line += Formula.cellXml(ref, text.slice(1), valueIn(t, ref), attr);
+          continue;
         }
+        const value = text;
         if(value === ""){
           if(st.bg || st.bd) line += '<c r="' + ref + '"' + attr + "/>";
           continue;
@@ -1396,7 +1523,8 @@
     }).filter(Boolean);
 
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
       (widths ? "<cols>" + widths + "</cols>" : "") +
       "<sheetData>" + rows + "</sheetData>" +
       (merges ? '<mergeCells count="' + mergesOf(t).length + '">' + merges + "</mergeCells>" : "") +
@@ -1410,6 +1538,35 @@
     const tabs = book.tabs;
     const files = [];
     const registry = styleRegistry();
+    const chartParts = [];
+    const drawingParts = [];
+    const sheetRels = [];
+    let chartNo = 0;
+    let drawingNo = 0;
+
+    const sheetBodies = tabs.map((t, i) => {
+      let xml = sheetXml(t, registry);
+      const charts = chartsOf(t);
+      if(!charts.length) return xml;
+
+      drawingNo++;
+      const base = chartNo;
+      const local = charts.map((ch, k) => {
+        chartNo++;
+        const spec = specFor(t, ch);
+        chartParts.push({ index: chartNo, xml: App.Charts.chartXml(spec, chartNo, ch.range) });
+        return { spec: spec, title: ch.title || spec.title };
+      });
+      drawingParts.push({
+        index: drawingNo,
+        xml: App.Charts.drawingXml(local, Math.max(40, usedBox(t).maxR + 2)),
+        rels: local.map((ch, k) => '<Relationship Id="rId' + (k + 1) +
+          '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart' +
+          (base + k + 1) + '.xml"/>').join("")
+      });
+      sheetRels.push({ sheet: i + 1, drawing: drawingNo });
+      return xml.replace("</worksheet>", '<drawing r:id="rIdDr1"/></worksheet>');
+    });
 
     const contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
@@ -1417,6 +1574,10 @@
       '<Default Extension="xml" ContentType="application/xml"/>' +
       '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
       '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      chartParts.map(part => '<Override PartName="/xl/charts/chart' + part.index +
+        '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>').join("") +
+      drawingParts.map(part => '<Override PartName="/xl/drawings/drawing' + part.index +
+        '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>').join("") +
       tabs.map((t, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) +
         '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("") +
       "</Types>";
@@ -1431,13 +1592,26 @@
       'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' +
       tabs.map((t, i) => '<sheet name="' + xmlEsc(String(t.name || "Sheet" + (i + 1)).replace(/[\\/?*\[\]:]/g, " ").slice(0, 31)) +
         '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join("") +
-      "</sheets></workbook>";
+      '</sheets><calcPr calcId="124519" fullCalcOnLoad="1"/></workbook>';
 
     files.push({ name: "[Content_Types].xml", data: contentTypes });
     files.push({ name: "_rels/.rels", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' });
     files.push({ name: "xl/workbook.xml", data: workbook });
     files.push({ name: "xl/_rels/workbook.xml.rels", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + relationships + "</Relationships>" });
-    tabs.forEach((t, i) => files.push({ name: "xl/worksheets/sheet" + (i + 1) + ".xml", data: sheetXml(t, registry) }));
+    tabs.forEach((t, i) => files.push({ name: "xl/worksheets/sheet" + (i + 1) + ".xml", data: sheetBodies[i] }));
+    sheetRels.forEach(entry => files.push({
+      name: "xl/worksheets/_rels/sheet" + entry.sheet + ".xml.rels",
+      data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rIdDr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing' +
+        entry.drawing + '.xml"/></Relationships>'
+    }));
+    drawingParts.forEach(part => {
+      files.push({ name: "xl/drawings/drawing" + part.index + ".xml", data: part.xml });
+      files.push({ name: "xl/drawings/_rels/drawing" + part.index + ".xml.rels",
+        data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          part.rels + "</Relationships>" });
+    });
+    chartParts.forEach(part => files.push({ name: "xl/charts/chart" + part.index + ".xml", data: part.xml }));
     /* The registry grows as each sheet's cells are written, so the styles part
        is serialised last — otherwise its xf list is missing everything the
        sheet XML references. */
@@ -1451,7 +1625,7 @@
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     const charts = book.tabs.reduce((n, t) => n + chartsOf(t).length, 0);
     toast("Excel workbook exported" + (charts
-      ? " — " + charts + (charts === 1 ? " chart was" : " charts were") + " not exported."
+      ? " with " + charts + (charts === 1 ? " chart" : " charts")
       : ""));
   });
 
@@ -1667,6 +1841,7 @@
   function parseSheetXml(xml, shared, styles){
     const cells = {};
     const style = {};
+    const formulas = Formula.readFormulas(xml);
     const re = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
     let m;
     while((m = re.exec(xml))){
@@ -1675,20 +1850,28 @@
       const refMatch = /r="([A-Z]+[0-9]+)"/i.exec(attrs);
       if(!refMatch) continue;
       const ref = refMatch[1].toUpperCase();
+      const place = parseRef(ref);
+      if(!place || place.r >= MAX_ROWS || place.c >= MAX_COLS) continue;
       const typeMatch = /t="([^"]+)"/.exec(attrs);
       const type = typeMatch ? typeMatch[1] : "";
-      let value = "";
-      if(type === "inlineStr"){
-        const text = /<t\b[^>]*>([\s\S]*?)<\/t>/.exec(body);
-        value = text ? decodeXml(text[1]) : "";
+      /* The formula is the value: the cached <v> is only Excel's last result
+         and would freeze the cell if the source data changed. */
+      if(formulas[ref]){
+        cells[ref] = "=" + formulas[ref];
       } else {
-        const raw = /<v>([\s\S]*?)<\/v>/.exec(body);
-        if(!raw) continue;
-        value = decodeXml(raw[1]);
-        if(type === "s") value = shared[parseInt(value, 10)] || "";
-        else if(type === "b") value = value === "1" ? "TRUE" : "FALSE";
+        let value = "";
+        if(type === "inlineStr"){
+          const text = /<t\b[^>]*>([\s\S]*?)<\/t>/.exec(body);
+          value = text ? decodeXml(text[1]) : "";
+        } else {
+          const raw = /<v>([\s\S]*?)<\/v>/.exec(body);
+          if(!raw) continue;
+          value = decodeXml(raw[1]);
+          if(type === "s") value = shared[parseInt(value, 10)] || "";
+          else if(type === "b") value = value === "1" ? "TRUE" : "FALSE";
+        }
+        if(value !== "") cells[ref] = value;
       }
-      if(value !== "") cells[ref] = value;
       const styleMatch = /\bs="(\d+)"/.exec(attrs);
       if(styleMatch){
         const st = styleFor(styles, parseInt(styleMatch[1], 10));
@@ -1696,6 +1879,133 @@
       }
     }
     return { cells: cells, style: style };
+  }
+
+  /* ------------------------------------------------------- chart parts */
+  /* A drawing hangs off a worksheet through a relationship; the drawing's own
+     relationships point at the chart parts. These helpers resolve that chain
+     without assuming a fixed number for any part. */
+  function resolvePart(baseDir, target){
+    if(!target) return "";
+    if(target.charAt(0) === "/") return target.slice(1);
+    const out = [];
+    (baseDir + target).split("/").forEach(part => {
+      if(part === "..") out.pop();
+      else if(part && part !== ".") out.push(part);
+    });
+    return out.join("/");
+  }
+
+  function relsOf(xml, baseDir){
+    const out = {};
+    const re = /<Relationship\b([^>]*?)\/?>/g;
+    let m;
+    while((m = re.exec(String(xml || "")))){
+      const id = /\bId="([^"]+)"/.exec(m[1]);
+      const target = /\bTarget="([^"]+)"/.exec(m[1]);
+      if(!id || !target) continue;
+      out[id[1]] = {
+        target: resolvePart(baseDir, target[1]),
+        type: (/(?:^|\s)Type="([^"]+)"/.exec(m[1]) || [])[1] || ""
+      };
+    }
+    return out;
+  }
+
+  function refBox(text){
+    const clean = String(text || "").replace(/\$/g, "").trim();
+    const m = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/i.exec(clean);
+    if(!m) return null;
+    const c1 = colIndex(m[1].toUpperCase()), r1 = parseInt(m[2], 10) - 1;
+    const c2 = m[3] ? colIndex(m[3].toUpperCase()) : c1;
+    const r2 = m[4] ? parseInt(m[4], 10) - 1 : r1;
+    return { r1: Math.min(r1, r2), c1: Math.min(c1, c2), r2: Math.max(r1, r2), c2: Math.max(c1, c2) };
+  }
+
+  function boxRange(box){
+    return refOf(box.r1, box.c1) + (box.r1 === box.r2 && box.c1 === box.c2 ? "" : ":" + refOf(box.r2, box.c2));
+  }
+
+  /* Every <c:f> in the chart part is a source reference. When they agree on
+     one sheet and box, the chart can stay live: editing those cells redraws
+     it. Otherwise the parsed literal spec is used and the range is a label. */
+  function chartRangeFor(xml, tabName){
+    const text = String(xml || "");
+    const re = /<(?:c:)?f\b[^>]*>([\s\S]*?)<\/(?:c:)?f>/g;
+    let m, box = null, found = false;
+    while((m = re.exec(text))){
+      const ref = decodeXml(m[1]).trim();
+      const bang = ref.lastIndexOf("!");
+      const sheet = bang === -1 ? "" : ref.slice(0, bang).replace(/^'|'$/g, "").replace(/''/g, "'");
+      if(sheet && sheet.toLowerCase() !== String(tabName || "").toLowerCase()) return "";
+      const part = refBox(bang === -1 ? ref : ref.slice(bang + 1));
+      if(!part) continue;
+      found = true;
+      box = box ? { r1: Math.min(box.r1, part.r1), c1: Math.min(box.c1, part.c1),
+        r2: Math.max(box.r2, part.r2), c2: Math.max(box.c2, part.c2) } : part;
+    }
+    if(!found) return "";
+    if(box.c2 >= MAX_COLS || box.r2 >= MAX_ROWS) return "";
+    return boxRange(box);
+  }
+
+  function anchorBox(xml){
+    const from = /<xdr:from\b[^>]*>([\s\S]*?)<\/xdr:from>/.exec(xml);
+    const to = /<xdr:to\b[^>]*>([\s\S]*?)<\/xdr:to>/.exec(xml);
+    if(!from || !to) return null;
+    const col = part => {
+      const m = /<xdr:col>(\d+)<\/xdr:col>/.exec(part);
+      return m ? parseInt(m[1], 10) : 0;
+    };
+    const row = part => {
+      const m = /<xdr:row>(\d+)<\/xdr:row>/.exec(part);
+      return m ? parseInt(m[1], 10) : 0;
+    };
+    return { c1: col(from[1]), r1: row(from[1]), c2: col(to[1]), r2: row(to[1]) };
+  }
+
+  /* A chart part may name its data without carrying the caches (openpyxl and
+     some exporters do). Resolve those refs against the imported tabs so the
+     chart still shows values instead of a row of zeroes. */
+  function valuesFromRef(refText, tabs, fallbackTab, numeric){
+    const ref = String(refText || "").trim();
+    if(!ref) return [];
+    const bang = ref.lastIndexOf("!");
+    const sheetName = bang === -1 ? "" : ref.slice(0, bang).replace(/^'|'$/g, "").replace(/''/g, "'");
+    const body = bang === -1 ? ref : ref.slice(bang + 1);
+    const target = sheetName
+      ? tabs.filter(t => String(t.name || "").toLowerCase() === sheetName.toLowerCase())[0] || null
+      : fallbackTab;
+    const box = target ? refBox(body) : null;
+    if(!box) return [];
+    if((box.r2 - box.r1 + 1) * (box.c2 - box.c1 + 1) > 5000) return [];
+    const out = [];
+    for(let r = box.r1; r <= box.r2; r++){
+      for(let c = box.c1; c <= box.c2; c++){
+        const v = cellValueAt(target, r, c);
+        out.push(numeric ? (typeof v === "number" && isFinite(v) ? v : 0) : String(v == null ? "" : v));
+      }
+    }
+    return out;
+  }
+
+  function resolveImportedSpec(spec, tabs, fallbackTab){
+    if(!spec || !Array.isArray(spec.series)) return spec;
+    spec.series.forEach(series => {
+      const refs = series.refs || {};
+      if(!series.values.length && refs.val) series.values = valuesFromRef(refs.val, tabs, fallbackTab, true);
+      if(!series.categories.length && refs.cat) series.categories = valuesFromRef(refs.cat, tabs, fallbackTab, false);
+      if(refs.name){
+        const name = valuesFromRef(refs.name, tabs, fallbackTab, false)[0];
+        if(name) series.label = String(name);
+      }
+      delete series.refs;
+    });
+    if(!spec.categories.length){
+      const first = spec.series.filter(s => s.categories.length)[0];
+      if(first) spec.categories = first.categories.slice();
+    }
+    return spec;
   }
 
   function importWorkbook(entries, fileName){
@@ -1714,6 +2024,7 @@
     const styles = parseStyles(entries["xl/styles.xml"] || "");
     const tabs = [];
     const freezes = [];
+    const sheetPaths = [];
     const sheetRe = /<sheet\b([^>]*?)\/?>/g;
     let sm;
     while((sm = sheetRe.exec(workbook))){
@@ -1721,10 +2032,15 @@
       const idMatch = /r:id="([^"]+)"/.exec(sm[1]) || /relationshipId="([^"]+)"/.exec(sm[1]);
       if(!nameMatch) continue;
       const target = idMatch ? relMap[idMatch[1]] : "";
-      const path = !target ? "" : (/^xl\//i.test(target) ? target : "xl/" + target.replace(/^\.?\//, ""));
+      /* openpyxl uses an absolute part name (/xl/worksheets/sheet1.xml);
+         other producers use a path relative to xl/workbook.xml. Both must
+         resolve to the same package part. */
+      const raw = String(target || "").replace(/^\/+/, "");
+      const path = !target ? "" : (/^xl\//i.test(raw) ? raw : "xl/" + raw.replace(/^\.\//, ""));
       const xml = entries[path] || "";
       const parsed = parseSheetXml(xml, shared, styles);
       freezes.push(parseFreeze(xml));
+      sheetPaths.push(path);
       tabs.push({
         name: decodeXml(nameMatch[1]) || "Sheet" + (tabs.length + 1),
         cells: parsed.cells,
@@ -1737,6 +2053,56 @@
     }
 
     if(!tabs.length) throw new Error("no sheets");
+
+    let importedCharts = 0, skippedCharts = 0;
+    tabs.forEach((t, index) => {
+      const path = sheetPaths[index];
+      if(!path) return;
+      const dir = path.replace(/[^/]*$/, "");
+      const base = path.replace(/^.*\//, "");
+      const sheetRels = relsOf(entries[dir + "_rels/" + base + ".rels"] || "", dir);
+      Object.keys(sheetRels).forEach(id => {
+        const rel = sheetRels[id];
+        if(rel.type.indexOf("/drawing") === -1) return;
+        /* openpyxl writes the drawing namespace as the default namespace; the
+           anchor matcher below expects the xdr: prefix. Normalise only bare
+           element names, leaving a:graphic and c:chart alone. */
+        const drawing = String(entries[rel.target] || "").replace(/<(\/?)([A-Za-z_][\w.-]*)(?=[\s/>])/g,
+          (all, close, name) => "<" + close + "xdr:" + name);
+        const dDir = rel.target.replace(/[^/]*$/, "");
+        const dBase = rel.target.replace(/^.*\//, "");
+        const drawingRels = relsOf(entries[dDir + "_rels/" + dBase + ".rels"] || "", dDir);
+        const anchorRe = /<xdr:(twoCellAnchor|oneCellAnchor)\b[^>]*>([\s\S]*?)<\/xdr:\1>/g;
+        let am;
+        while((am = anchorRe.exec(drawing))){
+          const link = /<c:chart\b[^>]*\br:id="([^"]+)"/.exec(am[2]);
+          if(!link) continue;
+          const chartRel = drawingRels[link[1]];
+          const xml = chartRel ? entries[chartRel.target] || "" : "";
+          let spec = xml ? App.Charts.fromChartXml(xml) : null;
+          if(!spec){ skippedCharts++; continue; }
+          resolveImportedSpec(spec, tabs, t);
+          if(!spec.series.some(series => series.values.length)){ skippedCharts++; continue; }
+          const range = spec.range || chartRangeFor(xml, t.name);
+          const anchor = range ? null : anchorBox(am[2]);
+          const box = anchor ? (() => {
+            const b = { r1: Math.min(anchor.r1, anchor.r2), c1: Math.min(anchor.c1, anchor.c2),
+              r2: Math.max(anchor.r1, anchor.r2), c2: Math.max(anchor.c1, anchor.c2) };
+            if(b.r2 >= MAX_ROWS || b.c2 >= MAX_COLS) return null;
+            return boxRange(b);
+          })() : null;
+          const chart = {
+            id: "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+            type: spec.type,
+            range: range || box || "A1",
+            title: spec.title || "Imported chart"
+          };
+          if(!range) chart.spec = spec;
+          t.charts.push(chart);
+          importedCharts++;
+        }
+      });
+    });
 
     let maxR = 0, maxC = 0;
     tabs.forEach(t => {
@@ -1760,7 +2126,8 @@
       freeze: !!(freezes[0] && freezes[0].freeze),
       freezeCol: !!(freezes[0] && freezes[0].freezeCol),
       rules: tabs.reduce((n, t) => n + t.rules.length, 0),
-      charts: Object.keys(entries).filter(name => /^xl\/charts\/.*\.xml$/i.test(name)).length
+      charts: importedCharts,
+      chartsSkipped: skippedCharts
     };
     return meta;
   }
@@ -1775,7 +2142,9 @@
     if(report.freeze) parts.push("frozen header");
     if(report.freezeCol) parts.push("frozen first column");
     if(report.rules) parts.push(report.rules + (report.rules === 1 ? " rule" : " rules"));
-    if(report.charts) parts.push(report.charts + (report.charts === 1 ? " chart" : " charts") + " not supported");
+    if(report.charts) parts.push(report.charts + (report.charts === 1 ? " chart" : " charts"));
+    if(report.chartsSkipped) parts.push(report.chartsSkipped +
+      (report.chartsSkipped === 1 ? " chart not imported" : " charts not imported"));
     toast("Imported " + name + (parts.length ? " — " + parts.join(", ") : ""));
     return meta;
   }
@@ -2678,6 +3047,7 @@
 
     setMode(true);
     buildGrid();
+    if(wrapEl) wrapEl.scrollTop = 0;
     recomputeAll();
     paintSelection();
     syncBar();

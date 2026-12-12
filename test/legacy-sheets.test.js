@@ -104,7 +104,7 @@ test("the .xls toast names what was left behind", () => {
   assert.match(calls.toasts[0], /colours, borders, charts and pictures were not kept/);
 });
 
-test("a workbook bigger than the grid is cut to 400 x 60", () => {
+test("a legacy sheet keeps rows and columns past the old 400 x 60 ceiling", () => {
   reset();
   const lines = [];
   for(let col = 1; col <= 70; col++) lines.push("C;X" + col + ";Y1;K" + col);
@@ -112,10 +112,10 @@ test("a workbook bigger than the grid is cut to 400 x 60", () => {
   Importers.find("sheets", "slk").run(Importers.context({
     name: "large.slk", ext: "slk", bytes: new TextEncoder().encode(lines.join("\n"))
   }));
-  assert.equal(calls.created.data.rows, 400);
-  assert.equal(calls.created.data.cols, 60);
+  assert.equal(calls.created.data.rows, 450);
+  assert.equal(calls.created.data.cols, 70);
   assert.equal(calls.created.data.tabs[0].cells.A400, "400");
-  assert.equal(calls.created.data.tabs[0].cells.A401, undefined);
+  assert.equal(calls.created.data.tabs[0].cells.A450, "450");
   assert.equal(calls.created.data.tabs[0].cells.A1, "1");
 });
 

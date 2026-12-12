@@ -86,7 +86,9 @@ const CASES = [
   /* ---------------------------------------------------- error handling */
   ["division by zero", {}, "A1", "=1/0", "#DIV/0!"],
   ["zero over zero", {}, "A1", "=0/0", "#DIV/0!"],
-  ["a row beyond the grid is a broken reference", {}, "A1", "=A401", "#REF!"],
+  ["a row beyond the grid is a broken reference", {}, "A1", "=A10001", "#REF!"],
+  ["a column beyond the grid is a broken reference", {}, "A1", "=IW1", "#REF!"],
+  ["the last grid cell is still a valid reference", {}, "A1", "=IV10000", 0],
   ["a circular reference", { A1: "=A1" }, "A1", "=A1", "#REF!"],
   ["a two-cell circular reference", { A1: "=B1", B1: "=A1" }, "A1", "=A1", "#REF!"],
   ["unknown function", {}, "A1", "=FOO(1)", "#NAME?"],

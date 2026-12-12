@@ -22,11 +22,11 @@ test("a quoted string may contain a semicolon", () => {
   assert.equal(Slk.read(text)[0].cells.A4, "Semi; colon");
 });
 
-test("rows beyond the 400-row ceiling are dropped", () => {
+test("rows past the old 400-row ceiling are kept", () => {
   const lines = [];
   for(let row = 1; row <= 450; row++) lines.push('C;X1;Y' + row + ';K"' + row + '"');
   lines.push("E");
   const sheet = Slk.read(lines.join("\n"))[0];
   assert.equal(sheet.cells.A400, "400");
-  assert.equal(sheet.cells.A401, undefined);
+  assert.equal(sheet.cells.A450, "450");
 });

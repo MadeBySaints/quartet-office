@@ -4,7 +4,9 @@
 (function(root){
   "use strict";
 
-  const MAX_ROWS = 400, MAX_COLS = 60;
+  /* The grid cap. XLSX import, the grid and formula references all share it,
+     so a reference just outside the grid is #REF! rather than silently read. */
+  const MAX_ROWS = 10000, MAX_COLS = 256;
   let workbook = null;
 
   /* Excel's error values are strings, so they survive arithmetic substitution
@@ -338,8 +340,100 @@
   }
 
 
+  /* ------------------------------------------------------- OOXML formulas */
+  /* Excel stores a formula in <f> and its last result in <v>. Import keeps the
+     formula text (a shared formula is copied and shifted into each cell), so
+     the engine recalculates instead of showing a stale cached number. Export
+     writes both, so every other suite recalculates too. */
+
+  function xmlEsc(value){
+    return String(value == null ? "" : value).replace(/[&<>"']/g,
+      c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&apos;" }[c]));
+  }
+
+  function decodeXml(value){
+    return String(value == null ? "" : value).replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+  }
+
+  /* Shift the relative A1 references in a shared formula by a row/column
+     delta. Quoted strings are left alone, $ pins an axis, and a name followed
+     by "(" is a function (LOG10 is not cell LOG10). */
+  function shiftFormula(text, dRow, dCol){
+    if(!dRow && !dCol) return String(text || "");
+    /* Text in double quotes is a string; text in single quotes is a sheet
+       name. Neither may have its A1-looking words shifted. */
+    const parts = String(text || "").split(/('[^']*'|"(?:[^"]|"")*")/);
+    for(let i = 0; i < parts.length; i += 2){
+      parts[i] = parts[i].replace(/(^|[^A-Za-z0-9_.])(\$?)([A-Za-z]{1,3})(\$?)(\d{1,5})(?![\w(])/g,
+        (all, lead, colPin, letters, rowPin, digits) => {
+          let c = colIndex(letters.toUpperCase());
+          let r = parseInt(digits, 10) - 1;
+          if(!colPin) c += dCol;
+          if(!rowPin) r += dRow;
+          if(c < 0 || r < 0 || c >= MAX_COLS || r >= MAX_ROWS) return lead + "#REF!";
+          return lead + (colPin || "") + colName(c) + (rowPin || "") + (r + 1);
+        });
+    }
+    return parts.join("");
+  }
+
+  /* Every <c> that carries <f> becomes ref -> formula text. Shared formulas
+     carry the text once and a si index; the followers inherit a shifted copy. */
+  function readFormulas(xml){
+    const out = {};
+    const shared = {};
+    const re = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+    let m;
+    while((m = re.exec(String(xml || "")))){
+      const attrs = m[1] || "";
+      const body = m[2] || "";
+      const refMatch = /\br="([A-Z]+[0-9]+)"/i.exec(attrs);
+      if(!refMatch) continue;
+      const ref = refMatch[1].toUpperCase();
+      const f = /<f\b([^>]*?)(?:\/>|>([\s\S]*?)<\/f>)/.exec(body);
+      if(!f) continue;
+      const fAttrs = f[1] || "";
+      const text = decodeXml(f[2] || "").replace(/_xlfn\./gi, "").replace(/_xlws\./gi, "").trim();
+      const si = /\bsi="(\d+)"/.exec(fAttrs);
+      if(text && si){
+        shared[si[1]] = { text: text, ref: ref };
+        out[ref] = text;
+      } else if(!text && si && shared[si[1]]){
+        const base = shared[si[1]];
+        const from = refParts(base.ref) || refParts(ref);
+        const to = refParts(ref);
+        out[ref] = from && to ? shiftFormula(base.text, to.r - from.r, to.c - from.c) : base.text;
+      } else if(text){
+        out[ref] = text;
+      }
+    }
+    return out;
+  }
+
+  /* One <c> for a formula cell with its cached result. Excel needs the cached
+     value in the right type: number, string (t="str"), boolean (t="b") or
+     error (t="e"). An empty result is a zero-length string, not a number. */
+  function cellXml(ref, formula, value, styleAttr){
+    const text = String(formula || "").replace(/^=/, "");
+    const base = '<c r="' + xmlEsc(ref) + '"' + (styleAttr || "");
+    if(isError(value)){
+      return base + ' t="e"><f>' + xmlEsc(text) + "</f><v>" + xmlEsc(value) + "</v></c>";
+    }
+    if(typeof value === "boolean"){
+      return base + ' t="b"><f>' + xmlEsc(text) + "</f><v>" + (value ? 1 : 0) + "</v></c>";
+    }
+    if(typeof value === "number" && isFinite(value)){
+      return base + "><f>" + xmlEsc(text) + "</f><v>" + value + "</v></c>";
+    }
+    const raw = value == null ? "" : String(value);
+    if(raw === "") return base + ' t="str"><f>' + xmlEsc(text) + "</f><v></v></c>";
+    return base + ' t="str"><f>' + xmlEsc(text) + "</f><v>" + xmlEsc(raw) + "</v></c>";
+  }
+
   const api = { setWorkbook, valueIn, rawIn, colName, colIndex, refOf,
-    refParts, aggregate, criterion, matchesCriterion, FUNCS, FN_NAMES, ERR, isError };
+    refParts, aggregate, criterion, matchesCriterion, FUNCS, FN_NAMES, ERR, isError,
+    readFormulas, shiftFormula, cellXml, MAX_ROWS, MAX_COLS };
   root.App = root.App || {};
   root.App.Formula = api;
   if(typeof module === "object" && module.exports) module.exports = api;
