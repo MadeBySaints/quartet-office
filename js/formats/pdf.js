@@ -1173,7 +1173,8 @@
         out.runs.push({
           text: content, x: point[0], y: point[1],
           size: Math.abs(state.fontSize * scale), width: Math.abs(width * scale),
-          color: state.fill, bold: !!font.bold, italic: !!font.italic, font: font.name || ""
+          color: state.fill, bold: !!font.bold, italic: !!font.italic, font: font.name || "",
+          clips: (state.clips || []).slice()
         });
       }
       state.tm = multiply([1, 0, 0, 1, width, 0], state.tm);
@@ -1476,7 +1477,41 @@
     });
   }
 
+  /* A text run outside its clipping path is not painted in the PDF either.
+     Keep the test in page space: clip paths and run points are both stored
+     after the CTM is applied. Curves are approximated by their end points; a
+     rectangle or polygon clip, which is what a page almost always uses, is
+     exact. */
+  function insideClip(clip, x, y){
+    const points = [];
+    let start = null;
+    for(const part of (clip && clip.path) || []){
+      const command = part[0];
+      if(command === "M" || command === "L"){
+        points.push([part[1], part[2]]);
+        if(command === "M") start = [part[1], part[2]];
+      } else if(command === "C"){
+        points.push([part[part.length - 2], part[part.length - 1]]);
+      } else if(command === "Z" && start){
+        points.push(start);
+      }
+    }
+    if(points.length < 3) return true;
+    let inside = false;
+    for(let i = 0, j = points.length - 1; i < points.length; j = i++){
+      const xi = points[i][0], yi = points[i][1];
+      const xj = points[j][0], yj = points[j][1];
+      if(((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-9) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+
+  function insideClips(clips, x, y){
+    return (clips || []).every(clip => insideClip(clip, x, y));
+  }
+
   function lineOf(runs, space){
+    runs = (runs || []).filter(run => insideClips(run.clips, run.x, run.y + run.size * 0.35));
     if(!runs.length) return null;
     const sorted = runs.slice().sort((a, b) => a.x - b.x);
     let text = "";

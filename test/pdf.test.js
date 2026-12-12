@@ -115,6 +115,18 @@ test("applies a clipping path to painted vectors", async () => {
   assert.ok(paths >= 3, "the clip path and both painted rectangles are present");
 });
 
+test("drops text that sits outside its clipping path", async () => {
+  const content = [
+    "q 72 700 150 40 re W n",
+    "BT /F1 12 Tf 80 715 Td (Inside clip) Tj ET",
+    "BT /F1 12 Tf 80 650 Td (Outside clip) Tj ET",
+    "Q"
+  ].join("\n");
+  const result = await Pdf.read(textPage(content), options);
+  assert.deepEqual(result.pages[0].lines.map(line => line.text), ["Inside clip"]);
+  assert.deepEqual(result.pages[0].texts.map(box => box.text), ["Inside clip"]);
+});
+
 test("opens an encrypted PDF with an empty user password", async () => {
   for(const aes of [false, true]){
     const result = await Pdf.read(encryptedPage({ aes }), options);
