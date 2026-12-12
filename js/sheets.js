@@ -1629,10 +1629,9 @@
       macros ? "application/vnd.ms-excel.sheet.macroEnabled.12" :
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     const charts = book.tabs.reduce((n, t) => n + chartsOf(t).length, 0);
-    toast((macros ? "Macro-enabled workbook exported — VBA project attached, never run" :
-      "Excel workbook exported") + (charts
-      ? " with " + charts + (charts === 1 ? " chart" : " charts")
-      : ""));
+    toast((macros ? "Macro-enabled workbook" : "Excel workbook") + " exported" +
+      (charts ? " with " + charts + (charts === 1 ? " chart" : " charts") : "") +
+      (macros ? " — VBA project attached, never run" : ""));
   });
 
   /* OpenDocument and Excel 97 writers get the live value of every formula, so

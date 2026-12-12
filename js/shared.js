@@ -830,7 +830,7 @@ window.App = (function(){
     },
     slides: {
       label: "Slides", kind: "deck", nameId: "deck-name", newId: "slides-new", importId: null,
-      exports: [["slide-export-pptx", "PowerPoint (.pptx)"], ["slide-export-odp", "OpenDocument presentation (.odp)"],
+      exports: [["slide-export-pptx", "PowerPoint (.pptx / .pptm)"], ["slide-export-odp", "OpenDocument presentation (.odp)"],
                 ["slide-export-fodp", "Flat ODF presentation (.fodp)"],
                 ["slide-export-pdf", "PDF (.pdf)"], ["slide-export", "Deck as HTML"]], print: null
     }
