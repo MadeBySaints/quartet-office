@@ -672,7 +672,7 @@ table.sheet.frozen-col thead th:nth-child(2){z-index:5;background:var(--cell-alt
 table.sheet.frozen-col tbody tr:first-child td:nth-child(2){background:var(--cell)}
 
 /* Slides: free-placed pictures and the number badge. */
-.stage .slide,#present .slide{position:relative;overflow:hidden}
+.stage .slide,#present .slide{position:relative;overflow:hidden;container-type:size}
 .slide-images{position:absolute;inset:0;z-index:0;pointer-events:none}
 .slide-images .si{position:absolute;pointer-events:auto;cursor:move;touch-action:none;border:1px solid transparent}
 .slide-images .si img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
@@ -697,8 +697,17 @@ table.sheet.frozen-col tbody tr:first-child td:nth-child(2){background:var(--cel
   color:var(--slide-muted,var(--paper-muted));z-index:2;pointer-events:none;
 }
 .present .slide-number{color:#9a91b3;bottom:14px;right:18px}
-.stage .slide #slide-title,.stage .slide #slide-body,
-#present .slide #present-title,#present .slide #present-body{position:relative;z-index:1}
+.stage .slide #slide-title,.stage .slide #slide-body,#present .slide #present-title,#present .slide #present-body{position:relative;z-index:1}
+/* A PDF page is a sheet of positioned text boxes, not a title/body slide. */
+.stage .slide.has-texts,#present .slide.has-texts{padding:0;gap:0;border-top:0;display:block}
+.stage .slide.has-texts #slide-title,.stage .slide.has-texts #slide-body,
+#present .slide.has-texts #present-title,#present .slide.has-texts #present-body{display:none}
+.slide-texts{position:absolute;inset:0;z-index:3;pointer-events:none}
+.slide-text{position:absolute;pointer-events:auto;line-height:1.15;white-space:pre-wrap;overflow:visible;box-sizing:border-box;outline:none}
+.slide-text:focus{outline:1px dashed var(--gold);outline-offset:1px}
+.slide-text.kind-note{background:color-mix(in srgb, var(--gold) 22%, var(--paper));border:1px solid color-mix(in srgb, var(--gold) 55%, var(--paper));border-radius:3px;padding:2px 4px;overflow:hidden;font-style:italic;color:var(--paper-ink)}
+.slide-text.kind-form{background:color-mix(in srgb, var(--paper) 55%, transparent);border:1px dashed var(--line-strong)}
+.slide-text.kind-link a{color:var(--docs);text-decoration:underline;cursor:pointer}
 #slide-body ul,#present-body ul{margin:0;padding-left:1.25em}
 #slide-body li,#present-body li{margin:.1em 0}
 .present .slide.tr-fade{animation:trFade .36s var(--ease)}
@@ -731,7 +740,11 @@ table.sheet.frozen-col tbody tr:first-child td:nth-child(2){background:var(--cel
 .pv-main{display:flex;flex-direction:column;gap:7px;min-width:0;min-height:0}
 .pv-label{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:700}
 .pv-side{display:flex;flex-direction:column;gap:7px;min-width:0}
-.pv-slide{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:8px;border-top:6px solid var(--gold);box-shadow:var(--shadow);box-sizing:border-box;padding:6% 7%;display:flex;flex-direction:column;gap:2%}
+.pv-slide{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:8px;border-top:6px solid var(--gold);box-shadow:var(--shadow);box-sizing:border-box;padding:6% 7%;display:flex;flex-direction:column;gap:2%;container-type:size}
+.pv-slide.has-texts{padding:0;border-top:0;display:block}
+.pv-slide.has-texts .pv-title,.pv-slide.has-texts .pv-body{display:none}
+.pv-texts{position:absolute;inset:0;z-index:3;pointer-events:none}
+.pv-text{position:absolute;line-height:1.15;white-space:pre-wrap;overflow:visible;box-sizing:border-box}
 #pv-current{flex:1;min-height:0;aspect-ratio:auto;max-height:calc(100vh - 330px)}
 .pv-next{max-height:210px}
 .pv-title{position:relative;z-index:2;font-family:var(--display);font-weight:700;line-height:1.15;font-size:calc(clamp(18px,3.2vw,44px)*var(--master-title,1));white-space:pre-wrap}

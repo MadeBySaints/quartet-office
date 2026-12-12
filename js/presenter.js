@@ -85,6 +85,26 @@
       tables.appendChild(box);
     });
 
+    const texts = document.createElement("div");
+    texts.className = "pv-texts";
+    (slide.texts || []).forEach(box => {
+      const el = document.createElement("div");
+      el.className = "pv-text kind-" + (box.kind || "text");
+      el.style.left = box.x + "%";
+      el.style.top = box.y + "%";
+      el.style.width = box.w + "%";
+      el.style.height = box.h + "%";
+      el.style.fontSize = box.size + "cqh";
+      el.style.lineHeight = "1.15";
+      el.style.color = box.color || "#1a1a1a";
+      el.style.textAlign = box.align || "left";
+      el.style.fontWeight = box.bold ? "700" : "";
+      el.style.fontStyle = box.italic ? "italic" : "";
+      if(box.font) el.style.fontFamily = '"' + String(box.font).replace(/["<>]/g, "") + '", system-ui, sans-serif';
+      el.innerHTML = box.html || "";
+      texts.appendChild(el);
+    });
+
     const title = document.createElement("div");
     title.className = "pv-title";
     title.dataset.buildKey = "title";
@@ -105,7 +125,10 @@
     else body.textContent = slide.body || "";
     if(!String(slide.body || "").trim() && !slide.bodyHtml) body.hidden = true;
 
-    host.append(images, tables, title, chart, body);
+    const hasTexts = !!(slide.texts && slide.texts.length);
+    host.classList.toggle("has-texts", hasTexts);
+    if(hasTexts){ title.hidden = true; body.hidden = true; }
+    host.append(images, tables, texts, title, chart, body);
 
     if(isNext){
       host.classList.add("pv-preview");

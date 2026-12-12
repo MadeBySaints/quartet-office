@@ -41,7 +41,7 @@
       (opts.bullet ? '<a:buFont typeface="Arial"/><a:buChar char="&#8226;"/>' : '<a:buNone/>') +
       '</a:pPr>';
     return '<a:p>' + pPr + '<a:r><a:rPr lang="en-US" sz="' + size + '"' +
-      (opts.bold ? ' b="1"' : '') + ' dirty="0"><a:solidFill><a:srgbClr val="' + color +
+      (opts.bold ? ' b="1"' : '') + (opts.italic ? ' i="1"' : '') + ' dirty="0"><a:solidFill><a:srgbClr val="' + color +
       '"/></a:solidFill>' + (opts.face ? '<a:latin typeface="' + esc(opts.face) + '"/>' : '') +
       '</a:rPr><a:t>' + esc(text) + '</a:t></a:r></a:p>';
   }
@@ -296,13 +296,29 @@
     const titleFactor = (Number(master.title) || 100) / 100;
     const bodyFactor = (Number(master.body) || 100) / 100;
     const layout = s.layout || "content";
+    const freeText = Array.isArray(s.texts) && s.texts.length > 0;
     const titleSize = Math.round((layout === "section" ? 4000 : layout === "title" ? 3600 : 3000) * titleFactor);
     const bodySize = Math.round(1800 * bodyFactor);
-    const shapes = [accentBar(accent)];
+    const shapes = freeText ? [] : [accentBar(accent)];
     const buildShapes = {};
     let id = 3;
 
-    if(layout !== "blank"){
+    if(freeText){
+      s.texts.forEach(box => {
+        const text = plain(box.html || box.text || "").replace(/\u00a0/g, " ");
+        if(!text.trim()) return;
+        const size = Math.max(100, Math.round((Number(box.size) || 1.5) / 100 * 540 * 100));
+        const color = hex(box.color || "1A1A1A");
+        const align = box.align === "center" ? "ctr" : box.align === "right" ? "r" : undefined;
+        const paras = text.split(/\r?\n/).map(line => paragraph(line, {
+          size: size, color: color, bold: !!box.bold, italic: !!box.italic,
+          align: align, face: box.font || ""
+        })).join("");
+        shapes.push(textBox(id++, "Text " + id, box.x, box.y, box.w, box.h, paras));
+      });
+    }
+
+    if(layout !== "blank" && !freeText){
       const titleY = layout === "title" ? 30 : layout === "section" ? 34 : 7;
       const titleH = layout === "title" ? 20 : layout === "section" ? 18 : 17;
       const bodyY = layout === "title" ? 54 : layout === "section" ? 56 : 27;

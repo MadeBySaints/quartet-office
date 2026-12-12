@@ -56,6 +56,25 @@
   }
 
   function normalize(data){
+    const textBoxOf = raw => {
+      raw = raw && typeof raw === "object" ? raw : {};
+      const clamp = (value, low, high) => Math.max(low, Math.min(high, Number(value) || low));
+      const kind = ["text", "form", "note", "link"].indexOf(raw.kind) === -1 ? "text" : raw.kind;
+      return {
+        id: String(raw.id || ("x" + Math.random().toString(36).slice(2, 8))),
+        x: clamp(raw.x, 0, 99), y: clamp(raw.y, 0, 99),
+        w: clamp(raw.w, 1, 100), h: clamp(raw.h, 1, 100),
+        html: typeof raw.html === "string" ? raw.html : String(raw.text || ""),
+        text: String(raw.text || ""),
+        size: clamp(raw.size, 0.3, 20),
+        color: /^#[0-9a-f]{6}$/i.test(raw.color || "") ? raw.color : "#1a1a1a",
+        align: ["left", "center", "right", "justify"].indexOf(raw.align) === -1 ? "left" : raw.align,
+        bold: !!raw.bold,
+        italic: !!raw.italic,
+        font: String(raw.font || "").replace(/[^\w +.,-]/g, "").slice(0, 40),
+        kind: kind
+      };
+    };
     const tableOf = raw => {
       raw = raw && typeof raw === "object" ? raw : {};
       const rows = Math.max(1, Math.min(10, Math.round(Number(raw.rows)) || 3));
@@ -98,6 +117,7 @@
             h: Number(im.h) || 32
           })) : [],
           layout: LAYOUTS.indexOf(s.layout) === -1 ? "content" : s.layout,
+          texts: Array.isArray(s.texts) ? s.texts.slice(0, 400).map(textBoxOf) : [],
           tables: Array.isArray(s.tables) ? s.tables.map(tableOf) : [],
           builds: (function(map){
             const clean = {};
@@ -185,10 +205,12 @@
     if(!fileId || !deck) return;
     const slide = deck.slides[index];
     if(!slide) return;
-    slide.title = readText(sTitle);
-    slide.body = readText(sBody);
-    slide.titleHtml = sTitle.innerHTML;
-    slide.bodyHtml = sBody.innerHTML;
+    if(!(slide.texts && slide.texts.length)){
+      slide.title = readText(sTitle);
+      slide.body = readText(sBody);
+      slide.titleHtml = sTitle.innerHTML;
+      slide.bodyHtml = sBody.innerHTML;
+    }
     slide.notes = notesEl.value;
     deck.index = index;
     const ok = files.save(fileId, {
@@ -221,6 +243,9 @@
     if(s.bodyHtml) sBody.innerHTML = s.bodyHtml; else sBody.textContent = s.body || "";
     notesEl.value = s.notes || "";
     selectedImage = null;
+    renderTexts(s, $("#slide-texts"), true);
+    const stageSlide = $(".stage .slide");
+    if(stageSlide) stageSlide.classList.toggle("has-texts", !!(s.texts && s.texts.length));
     renderImages(s, $("#slide-images"), true);
     renderTables(s, $("#slide-tables"), true);
     applyMaster();
@@ -458,6 +483,79 @@
         handle.addEventListener("pointerdown", e => startImageDrag(e, im, host, box, true));
       }
       host.appendChild(box);
+    });
+  }
+
+  /* --------------------------------------------------------- free text */
+  /* A PDF page keeps one editable box per text line. The geometry is a
+     percentage of the page, so the deck can resize without moving the text.
+     These boxes sit above the normal title and body, which stay as a fallback. */
+
+  function cleanTextHtml(html){
+    if(typeof DOMParser !== "function") return String(html || "");
+    const doc = new DOMParser().parseFromString(String(html || ""), "text/html");
+    doc.querySelectorAll("script,style,iframe,object,embed,img,link,meta,form,input,button,textarea,select").forEach(el => el.remove());
+    doc.querySelectorAll("*").forEach(el => {
+      Array.from(el.attributes).forEach(attribute => {
+        const name = attribute.name.toLowerCase();
+        if(name.indexOf("on") === 0 || name === "style" || name === "contenteditable") el.removeAttribute(attribute.name);
+        if(name === "href"){
+          const href = String(attribute.value || "");
+          if(!/^(https?:\/\/|mailto:|#)/i.test(href)) el.removeAttribute("href");
+        }
+      });
+    });
+    return doc.body.innerHTML;
+  }
+
+  function renderTexts(slide, host, editable){
+    if(!host || !slide) return;
+    host.innerHTML = "";
+    (slide.texts || []).forEach(box => {
+      const el = document.createElement("div");
+      el.className = "slide-text kind-" + (box.kind || "text");
+      el.dataset.id = box.id;
+      el.style.left = box.x + "%";
+      el.style.top = box.y + "%";
+      el.style.width = box.w + "%";
+      el.style.height = box.h + "%";
+      el.style.fontSize = box.size + "cqh";
+      el.style.color = box.color;
+      el.style.textAlign = box.align;
+      el.style.fontWeight = box.bold ? "700" : "";
+      el.style.fontStyle = box.italic ? "italic" : "";
+      if(box.font) el.style.fontFamily = '"' + box.font.replace(/["<>]/g, "") + '", system-ui, sans-serif';
+      el.innerHTML = box.html || "";
+      if(editable){
+        el.contentEditable = "true";
+        el.spellcheck = true;
+        el.addEventListener("input", () => {
+          box.html = cleanTextHtml(el.innerHTML);
+          box.text = (el.innerText || "").replace(/\u00a0/g, " ").replace(/\n+$/, "");
+          /* Keep the outline/thumbnail fallback in step with the visible text. */
+          const first = slide.texts[0];
+          slide.title = first ? (first.text || "").slice(0, 500) : slide.title;
+          slide.body = slide.texts.slice(1).map(item => item.text).filter(Boolean).join("\n").slice(0, 40000);
+          saveSoon();
+        });
+        el.addEventListener("paste", event => {
+          event.preventDefault();
+          const text = (event.clipboardData && event.clipboardData.getData("text/plain")) || "";
+          document.execCommand("insertText", false, text);
+        });
+      }
+      el.addEventListener("click", event => {
+        const link = event.target.closest ? event.target.closest("a[href]") : null;
+        if(!link) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const href = link.getAttribute("href") || "";
+        if(!/^(https?:|mailto:)/i.test(href)) return;
+        if(window.desktop && window.desktop.openExternal){
+          window.desktop.openExternal(href).catch(() => toast("That link could not be opened."));
+        }
+      });
+      host.appendChild(el);
     });
   }
 
@@ -740,7 +838,9 @@
 
       const body = document.createElement("div");
       body.className = "b";
-      body.textContent = s.img ? "Chart · " + ((s.body || "").split("\n")[0] || "") : ((s.body || "").split("\n")[0] || "—");
+      body.textContent = s.texts && s.texts.length
+        ? (s.texts[0].text || "PDF page")
+        : s.img ? "Chart · " + ((s.body || "").split("\n")[0] || "") : ((s.body || "").split("\n")[0] || "—");
 
       b.append(n, t, body);
       b.addEventListener("click", () => loadSlide(i));
@@ -848,6 +948,7 @@
       notes: slide.notes || "",
       img: slide.img || "",
       images: slide.images || [],
+      texts: (slide.texts || []).map(box => Object.assign({}, box)),
       layout: slide.layout || "content",
       tables: slide.tables || [],
       anim: slide.anim || "none"
@@ -879,6 +980,7 @@
       notes: src.notes || "",
       img: src.img || "",
       images: (src.images || []).map(im => Object.assign({}, im, { id: "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) })),
+      texts: JSON.parse(JSON.stringify(src.texts || [])),
       layout: src.layout || "content",
       tables: (src.tables || []).map(t => JSON.parse(JSON.stringify(t))),
       anim: src.anim || "none"
@@ -1230,6 +1332,9 @@
     const pBody = $("#present-body");
     if(s.titleHtml) pTitle.innerHTML = s.titleHtml; else pTitle.textContent = s.title;
     if(s.bodyHtml) pBody.innerHTML = s.bodyHtml; else pBody.textContent = s.body;
+    renderTexts(s, $("#present-texts"), false);
+    const presentSlide = $("#present .slide");
+    if(presentSlide) presentSlide.classList.toggle("has-texts", !!(s.texts && s.texts.length));
     renderImages(s, $("#present-images"), false);
     renderTables(s, $("#present-tables"), false);
     updateNumbers();
@@ -1280,7 +1385,7 @@
       title: s.title || "", body: s.body || "",
       titleHtml: s.titleHtml || "", bodyHtml: s.bodyHtml || "",
       notes: s.notes || "", img: s.img || "",
-      images: s.images || [], tables: s.tables || [],
+      images: s.images || [], tables: s.tables || [], texts: s.texts || [],
       layout: s.layout || "content", builds: s.builds || {}
     };
   }
@@ -1388,7 +1493,9 @@
 
       const b = document.createElement("div");
       b.className = "sb";
-      b.textContent = s.img ? "Chart slide" : (s.body || "").split("\n").slice(0, 3).join("\n");
+      b.textContent = s.texts && s.texts.length
+        ? s.texts.map(box => box.text).filter(Boolean).slice(0, 3).join("\n")
+        : s.img ? "Chart slide" : (s.body || "").split("\n").slice(0, 3).join("\n");
 
       card.append(n, t, b);
       card.addEventListener("click", () => {
@@ -1416,14 +1523,14 @@
     const slides = deck.slides.map(s => ({
       title: s.title, body: s.body,
       titleHtml: s.titleHtml || "", bodyHtml: s.bodyHtml || "",
-      img: s.img || "", images: s.images || []
+      img: s.img || "", images: s.images || [], texts: s.texts || []
     }));
     const theme = masterValues();
     const html = "<!doctype html><html><head><meta charset='utf-8'><title>" + escapeHtml(deckName.value.trim() || "Slides") + "</title>" +
       "<style>body{margin:0;background:#0b0e16;font-family:system-ui,-apple-system,'Segoe UI',Arial,sans-serif;color:#1d2330}" +
       ".slide{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:4vmin}" +
       ".slide.on{display:flex}" +
-      ".card{background:" + theme.bg + ";color:" + theme.ink + ";font-family:" + (theme.family || "system-ui,-apple-system,'Segoe UI',Arial,sans-serif") + ";width:min(1200px,100%);aspect-ratio:16/9;border-radius:6px;border-top:8px solid " + deck.accent + ";padding:6% 7%;display:flex;flex-direction:column;gap:2vmin;box-sizing:border-box}" +
+      ".card{background:" + theme.bg + ";color:" + theme.ink + ";font-family:" + (theme.family || "system-ui,-apple-system,'Segoe UI',Arial,sans-serif") + ";width:min(1200px,100%);aspect-ratio:16/9;border-radius:6px;border-top:8px solid " + deck.accent + ";padding:6% 7%;display:flex;flex-direction:column;gap:2vmin;box-sizing:border-box;container-type:size}" +
       "h1{font-size:calc(clamp(24px,4.4vw,54px)*" + (theme.title / 100) + ");margin:0;line-height:1.15;white-space:pre-wrap;color:" + theme.ink + "}" +
       ".b{font-size:calc(clamp(15px,2.1vw,25px)*" + (theme.body / 100) + ");line-height:1.6;white-space:pre-wrap;color:" + theme.muted + ";flex:1;margin-top:2vmin}" +
       ".im{max-height:42%;max-width:100%;align-self:center;object-fit:contain}" +
@@ -1431,11 +1538,13 @@
       "</style></head><body><div id='root'></div><div class='n'></div>" +
       "<script>var slides=" + JSON.stringify(slides) + ",i=0,root=document.getElementById('root'),note=document.querySelector('.n');\n" +
       "function draw(){root.innerHTML='';slides.forEach(function(s,k){var d=document.createElement('div');d.className='slide'+(k===i?' on':'');" +
-      "var c=document.createElement('div');c.className='card';c.style.position='relative';" +
+      "var c=document.createElement('div');c.className='card';c.style.position='relative';if(s.texts&&s.texts.length){c.style.padding='0';c.style.borderTop='0';c.style.display='block';}" +
       "(s.images||[]).forEach(function(p){var im=document.createElement('img');im.src=p.src;im.style.cssText='position:absolute;object-fit:contain;left:'+p.x+'%;top:'+p.y+'%;width:'+p.w+'%;height:'+p.h+'%';c.appendChild(im);});" +
+      "(s.texts||[]).forEach(function(t){var d=document.createElement('div');d.style.cssText='position:absolute;left:'+t.x+'%;top:'+t.y+'%;width:'+t.w+'%;height:'+t.h+'%;font-size:'+t.size+'cqh;line-height:1.15;white-space:pre-wrap;color:'+t.color+';text-align:'+t.align+';font-weight:'+(t.bold?'700':'400')+';font-style:'+(t.italic?'italic':'normal');d.innerHTML=t.html||'';c.appendChild(d);});" +
+      "if(!(s.texts&&s.texts.length)){" +
       "var h=document.createElement('h1');h.style.position='relative';h.innerHTML=s.titleHtml||s.title.replace(/[&<>]/g,function(x){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[x];});c.appendChild(h);" +
       "if(s.img){var im=document.createElement('img');im.className='im';im.src=s.img;c.appendChild(im);}" +
-      "var b=document.createElement('div');b.className='b';b.style.position='relative';b.innerHTML=s.bodyHtml||s.body.replace(/[&<>]/g,function(x){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[x];});c.appendChild(b);" +
+      "var b=document.createElement('div');b.className='b';b.style.position='relative';b.innerHTML=s.bodyHtml||s.body.replace(/[&<>]/g,function(x){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[x];});c.appendChild(b);}" +
       "d.appendChild(c);root.appendChild(d);});note.textContent=(i+1)+' / '+slides.length+'  ·  arrow keys';}\n" +
       "document.addEventListener('keydown',function(e){if(e.key==='ArrowRight'||e.key===' ')i=Math.min(slides.length-1,i+1);" +
       "if(e.key==='ArrowLeft')i=Math.max(0,i-1);draw();});\n" +
@@ -1467,22 +1576,32 @@
   function slidePrint(s, i){
     const theme = masterValuesFor(s);
     const family = theme.family || "Georgia, serif";
+    const hasTexts = !!(s.texts && s.texts.length);
     const images = (s.images || []).map(im =>
       '<div style="position:absolute;left:' + im.x + '%;top:' + im.y + '%;width:' + im.w + '%;height:' + im.h +
       '%"><img src="' + im.src + '" style="width:100%;height:100%;object-fit:contain"></div>').join("");
+    const freeText = hasTexts ? s.texts.map(box => {
+      const size = (box.size || 1.5) / 100 * 540;
+      return '<div style="position:absolute;left:' + box.x + '%;top:' + box.y + '%;width:' + box.w +
+        '%;height:' + box.h + '%;font:' + (box.bold ? "700 " : "") + (box.italic ? "italic " : "") +
+        size.toFixed(2) + 'pt/1.15 ' + (box.font ? '"' + String(box.font).replace(/["<>]/g, "") + '", ' : "") +
+        family + ';color:' + box.color + ';text-align:' + box.align +
+        ';white-space:pre-wrap;overflow:visible;z-index:2">' + (box.html || escapeHtml(box.text)) + "</div>";
+    }).join("") : "";
     const chart = s.img
       ? '<img src="' + s.img + '" style="max-height:38%;max-width:100%;align-self:center;object-fit:contain">'
       : "";
     const tables = (s.tables || []).map(t => tablePrint(t, theme)).join("");
-    return '<section style="position:relative;width:13.333in;height:7.5in;box-sizing:border-box;overflow:hidden;' +
-      'background:' + theme.bg + ';color:' + theme.ink + ';padding:0.45in 0.65in;display:flex;flex-direction:column;' +
-      'gap:0.14in;border-top:0.07in solid ' + deck.accent + '">' +
-      images + tables +
+    const furniture = hasTexts ? "" :
       '<div style="position:relative;z-index:1;font:700 ' + (26 * theme.title / 100) + 'pt ' + family + ';line-height:1.2">' +
       (s.titleHtml || escapeHtml(s.title)) + "</div>" + chart +
       '<div style="position:relative;z-index:1;font:' + (14 * theme.body / 100) + 'pt/1.55 ' +
       (theme.family || "system-ui,-apple-system,Segoe UI,Arial,sans-serif") + ';' +
-      'white-space:pre-wrap;color:' + theme.muted + ';flex:1">' + (s.bodyHtml || escapeHtml(s.body)) + "</div>" +
+      'white-space:pre-wrap;color:' + theme.muted + ';flex:1">' + (s.bodyHtml || escapeHtml(s.body)) + "</div>";
+    return '<section style="position:relative;width:13.333in;height:7.5in;box-sizing:border-box;overflow:hidden;' +
+      'background:' + theme.bg + ';color:' + theme.ink + ';' +
+      (hasTexts ? "padding:0;" : "padding:0.45in 0.65in;display:flex;flex-direction:column;gap:0.14in;border-top:0.07in solid " + deck.accent + ";") +
+      '">' + images + tables + freeText + furniture +
       (deck.numbers ? '<div style="position:absolute;right:0.4in;bottom:0.25in;font:9pt Arial;color:' +
         theme.muted + '">' + (i + 1) + " / " + deck.slides.length + "</div>" : "") +
       "</section>";

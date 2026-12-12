@@ -3,6 +3,7 @@
 /* Builds small but real PDFs for the tests and the committed fixtures. */
 
 const zlib = require("node:zlib");
+const Crypt = require("../../js/formats/pdfcrypt.js");
 
 class Builder {
   constructor(){
@@ -59,10 +60,14 @@ function textPage(content, options){
   builder.text("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
   builder.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
   builder.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+  const annots = Array.isArray(options.annots) && options.annots.length
+    ? " /Annots [" + options.annots.map((body, i) => (6 + i) + " 0 R").join(" ") + "]"
+    : "";
   builder.object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] " +
-    "/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>");
+    "/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R" + annots + " >>");
   builder.object(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
   streamObject(builder, 5, "<<", content, true);
+  (options.annots || []).forEach((body, i) => builder.object(6 + i, body));
   return builder.finish(1, options.trailer || "");
 }
 
@@ -162,15 +167,69 @@ function objectStreamPage(){
   return Buffer.concat(builder.parts);
 }
 
-function encryptedPage(){
+/* A real Standard-handler file. The empty password is the default, so a file
+   with one opens without a prompt; a user password exercises the prompt path.
+   R2 uses RC4-40, R4 uses AES-128 (V4/AESV2). */
+function encryptedPage(options){
+  options = options || {};
+  const password = options.password == null ? "" : String(options.password);
+  const owner = options.owner == null ? password : String(options.owner);
+  const revision = options.aes ? 4 : 2;
+  const n = options.aes ? 16 : 5;
+  const p = -44;
+  const id = Buffer.from("0123456789abcdef", "latin1");
+  const pad = value => Buffer.from(Crypt.padPassword(value));
+  const concat = list => Buffer.concat(list.map(item => Buffer.from(item)));
+  const u32 = value => Buffer.from([value & 255, (value >>> 8) & 255, (value >>> 16) & 255, (value >>> 24) & 255]);
+  const md5 = value => Buffer.from(Crypt.md5(value));
+  const rc4 = (key, data) => Buffer.from(Crypt.rc4(key, data));
+
+  let ownerKey = md5(pad(owner)).subarray(0, n);
+  if(revision >= 3) for(let i = 0; i < 50; i++) ownerKey = md5(ownerKey).subarray(0, n);
+  let o = rc4(ownerKey, pad(password));
+  if(revision >= 3){
+    for(let i = 1; i <= 19; i++) o = rc4(ownerKey.map(value => value ^ i), o);
+  }
+  let key = md5(concat([pad(password), o, u32(p), id])).subarray(0, n);
+  if(revision >= 3) for(let i = 0; i < 50; i++) key = md5(key).subarray(0, n);
+  let u;
+  if(revision === 2){
+    u = rc4(key, pad(""));
+  } else {
+    u = rc4(key, md5(concat([pad(""), id])));
+    for(let i = 1; i <= 19; i++) u = rc4(key.map(value => value ^ i), u);
+    u = u.subarray(0, 16);
+  }
+  u = Buffer.concat([u, Buffer.alloc(32 - u.length, 0)]);
+
+  function objectKey(num){
+    const extra = options.aes ? Buffer.from("sAlT", "latin1") : Buffer.alloc(0);
+    const size = Math.min(n + 5, 16);
+    return md5(concat([key, Buffer.from([num & 255, (num >> 8) & 255, (num >> 16) & 255, 0, 0]), extra])).subarray(0, size);
+  }
+  function encrypt(num, data){
+    const plain = Buffer.from(data);
+    if(!options.aes) return rc4(objectKey(num), plain);
+    const iv = Buffer.alloc(16, 0x11);
+    return Buffer.concat([iv, Buffer.from(Crypt.aesCbcEncrypt(objectKey(num), iv, plain))]);
+  }
+
   const builder = new Builder();
   builder.text("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
   builder.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
   builder.object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-  builder.object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R >>");
-  builder.object(4, "<< /Filter /Standard /V 1 /R 2 >>");
-  streamObject(builder, 5, "<<", "BT /F1 12 Tf 72 720 Td (Secret) Tj ET\n", true);
-  return builder.finish(1, "/Encrypt 4 0 R ");
+  builder.object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] " +
+    "/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>");
+  builder.object(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  const content = options.content || "BT /F1 12 Tf 72 720 Td (Secret) Tj ET\n";
+  const packed = zlib.deflateSync(Buffer.from(content));
+  builder.object(5, "<< /Filter /FlateDecode /Length {{LEN}} >>", encrypt(5, packed));
+  const hex = value => "<" + Buffer.from(value).toString("hex") + ">";
+  const filter = options.aes
+    ? "/Filter /Standard /V 4 /R 4 /Length 128 /CF << /StdCF << /CFM /AESV2 /AuthEvent /DocOpen /Length 16 >> >> /StmF /StdCF /StrF /StdCF"
+    : "/Filter /Standard /V 1 /R 2 /Length 40";
+  builder.object(6, "<< " + filter + " /O " + hex(o) + " /U " + hex(u) + " /P " + p + " >>");
+  return builder.finish(1, "/Encrypt 6 0 R /ID [" + hex(id) + " " + hex(id) + "]");
 }
 
 function tinyJpeg(){
