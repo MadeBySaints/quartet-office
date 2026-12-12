@@ -4,6 +4,12 @@
 
 ### Added
 
+- Docs, Sheets and Slides can save back to real interchange files rather than
+  only their native formats. Docs writes ODT/FODT, RTF, EPUB and Word 97 `.doc`
+  (text only; use `.docx` for runs, tables and pictures), Sheets writes
+  ODS/FODS and BIFF8 `.xls`, and Slides writes ODP/FODP including positioned
+  PDF text. An imported file can therefore export to another format. A genuine
+  PowerPoint 97 `.ppt` writer is not offered; `.pptx` and `.odp` are.
 - Word 97-2003 (`.doc`, `.dot`) opens through *Open file* as editable text.
   Paragraphs and field results are kept; table layout, pictures and fields are
   counted and named as dropped.

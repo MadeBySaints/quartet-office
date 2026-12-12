@@ -987,6 +987,37 @@
     }).catch(() => toast("The Word document could not be built."));
   });
 
+  /* The other real document formats. An imported file is a normal document by
+     now, so every one of these works after any import. */
+  function writerModel(){
+    return { title: docTitle(), html: bodyEl.innerHTML, page: pageCfg };
+  }
+
+  function exportDocFormat(ext, type, label){
+    if(!fileId) return;
+    saveNow();
+    const writers = App.formats && App.formats.writers;
+    if(!writers) return toast("The document writer is not ready in this build.");
+    try {
+      const output = writers[ext](writerModel());
+      download(docTitle() + "." + ext, output, type);
+      toast(label + " exported" + (ext === "doc" ? " — text only; runs, tables and pictures stay in .docx/.odt" : ""));
+    } catch(error){
+      toast("That document could not be written as " + label + ".");
+    }
+  }
+
+  $("#doc-export-odt").addEventListener("click", () =>
+    exportDocFormat("odt", "application/vnd.oasis.opendocument.text", "OpenDocument text"));
+  $("#doc-export-fodt").addEventListener("click", () =>
+    exportDocFormat("fodt", "application/vnd.oasis.opendocument.text-flat-xml", "Flat OpenDocument text"));
+  $("#doc-export-rtf").addEventListener("click", () =>
+    exportDocFormat("rtf", "application/rtf", "Rich Text"));
+  $("#doc-export-epub").addEventListener("click", () =>
+    exportDocFormat("epub", "application/epub+zip", "EPUB book"));
+  $("#doc-export-doc").addEventListener("click", () =>
+    exportDocFormat("doc", "application/msword", "Word 97 document"));
+
   /* ----------------------------------------------------------- PDF */
 
   $("#doc-export-pdf").addEventListener("click", () => {

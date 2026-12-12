@@ -1502,6 +1502,31 @@
     }).catch(() => toast("That deck could not be written as PowerPoint."));
   });
 
+  /* OpenDocument decks keep the slide text, notes, pictures and tables. The
+     flat form is one XML file for tools that prefer it. */
+  function exportDeck(ext, type, label){
+    if(!fileId || !deck) return;
+    save();
+    const writers = App.formats && App.formats.writers;
+    if(!writers) return toast("The deck writer is not ready in this build.");
+    const look = masterValues();
+    try {
+      const output = writers[ext](deck, {
+        theme: { bg: look.bg, ink: look.ink, muted: look.muted || look.ink },
+        accent: deck.accent
+      });
+      download((deckName.value.trim() || "slides") + "." + ext, output, type);
+      toast(label + " exported");
+    } catch(error){
+      toast("That deck could not be written as " + label + ".");
+    }
+  }
+
+  $("#slide-export-odp").addEventListener("click", () =>
+    exportDeck("odp", "application/vnd.oasis.opendocument.presentation", "OpenDocument presentation"));
+  $("#slide-export-fodp").addEventListener("click", () =>
+    exportDeck("fodp", "application/vnd.oasis.opendocument.presentation-flat-xml", "Flat OpenDocument presentation"));
+
   $("#slide-export-pdf").addEventListener("click", () => {
     if(!fileId) return;
     save();

@@ -813,19 +813,26 @@ window.App = (function(){
   const BACKSTAGE = {
     docs: {
       label: "Docs", kind: "doc", nameId: "doc-name", newId: "docs-new", importId: "docs-import",
-      exports: [["doc-export-docx", "Word document (.docx)"], ["doc-export-md", "Markdown (.md)"],
+      exports: [["doc-export-docx", "Word document (.docx)"], ["doc-export-doc", "Word 97-2003 (.doc)"],
+                ["doc-export-odt", "OpenDocument text (.odt)"], ["doc-export-fodt", "Flat ODF text (.fodt)"],
+                ["doc-export-rtf", "Rich Text (.rtf)"], ["doc-export-epub", "EPUB book (.epub)"],
+                ["doc-export-md", "Markdown (.md)"],
                 ["doc-export-pdf", "PDF (.pdf)"], ["doc-export-html", "Web page (.html)"],
                 ["doc-export-txt", "Plain text (.txt)"]],
       print: "doc-print"
     },
     sheets: {
       label: "Sheets", kind: "sheet", nameId: "sheet-name", newId: "sheets-new", importId: "sheets-import",
-      exports: [["sheet-export-xlsx", "Excel workbook (.xlsx)"], ["sheet-export", "This sheet as CSV"],
+      exports: [["sheet-export-xlsx", "Excel workbook (.xlsx)"], ["sheet-export-xls", "Excel 97-2003 (.xls)"],
+                ["sheet-export-ods", "OpenDocument workbook (.ods)"], ["sheet-export-fods", "Flat ODF workbook (.fods)"],
+                ["sheet-export", "This sheet as CSV"],
                 ["sheet-export-pdf", "PDF (.pdf)"]], print: null
     },
     slides: {
       label: "Slides", kind: "deck", nameId: "deck-name", newId: "slides-new", importId: null,
-      exports: [["slide-export-pdf", "PDF (.pdf)"], ["slide-export", "Deck as HTML"]], print: null
+      exports: [["slide-export-pptx", "PowerPoint (.pptx)"], ["slide-export-odp", "OpenDocument presentation (.odp)"],
+                ["slide-export-fodp", "Flat ODF presentation (.fodp)"],
+                ["slide-export-pdf", "PDF (.pdf)"], ["slide-export", "Deck as HTML"]], print: null
     }
   };
 
