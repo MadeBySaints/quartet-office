@@ -3,18 +3,19 @@
 Read this first in a new session. `index.md` maps every file and every place data
 lives; `wiki.md` explains how the pieces fit together and how to verify a change.
 
-Last verified: 2026-12-11 · app version 3.1.0 · one window with Docs, Sheets,
+Last verified: 2026-12-12 · app version 3.1.0 · one window with Docs, Sheets,
 Slides and Photos tabs · a hardened shell (CSP, navigation
 guard, IPC sender check), theme switching, ribbon tabs, a startup that resumes
 the last program tab (or pins Docs), command palette and global file search, Docs find & replace (options and all-document
-results), safe links, image budgeting, table tools, `.docx` import/export, RTF/Markdown/EPUB import and Markdown export,
+results), safe links, image budgeting, table tools, `.docx` import/export, genuine
+`.doc`/`.odt`/`.fodt`/`.rtf`/`.epub` export, RTF/Markdown/EPUB import and Markdown export,
 Sheets fills/borders/merges/named ranges/number formats/cross-sheet formulas,
 Excel-style formula errors, a 60-case formula regression suite, measured 400 × 60
 painting, per-range data validation, snapshot undo for every write, and
-XLSX/PDF (styled XLSX import **and** export, including freeze panes, conditional
-rules, merges and validation; charts are reported as skipped), slide rich text, free-placed
+XLSX/ODS/XLS/PDF (styled import **and** export, including freeze panes, conditional
+rules, merges and validation; XLSX charts are reported as skipped), slide rich text, free-placed
 images, a per-layout deck master, editable slide tables, a presenter window,
-slide and element builds, transitions, numbers, PPTX/PDF/HTML export, `.pptx`
+slide and element builds, transitions, numbers, PPTX/ODP/FODP/PDF/HTML export, `.pptx`
 import with themes and group transforms, editable PDF text and picture import
 with a page-image fallback, the File backstage,
 undo/redo, per-file version history, automatic rotating backups, Photos (a Fabric.js photo editor with
@@ -106,6 +107,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | Connectors view, BYOC credential forms, Discord/Slack/webhook send | `js/connectors.js` |
 | ZIP container behind `.docx` and `.xlsx` | `js/zip.js` (tested by `test/zip.test.js`) |
 | DOCX reader (headings, runs, lists, tables, pictures, safe links) | `js/docx.js` (tested by `test/docx.test.js`) |
+| Genuine writers: ODT/FODT, ODS/FODS, ODP/FODP, RTF, EPUB, Word 97 `.doc`, BIFF8 `.xls` | `js/formats/writers.js` (tested by `test/writers.test.js`) |
 | Format picker and importer registry (new file types) | `js/importers.js`; format readers in `js/formats/` (tested by `test/importers.test.js`, `test/layout.test.js`) |
 | RTF, Markdown and EPUB text documents | `js/formats/rtf.js`, `js/formats/markdown.js`, `js/formats/epub.js` (tested by `test/rtf.test.js`, `test/markdown.test.js`, `test/epub.test.js`) |
 | Legacy compound files (`.doc`, `.xls`, `.ppt`, `.pps`) | `js/formats/cfb.js` (tested by `test/cfb.test.js`) |
@@ -145,7 +147,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 222 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
+npm test                  # node:test — 236 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, format writers, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
 npm start                 # the app: one window with program tabs
 build.cmd                 # double-click source build: Node bootstrap, npm ci, tests, portable + installer
 build.sh                  # Linux source build: system Node 20+, npm ci, tests, AppImage
@@ -435,13 +437,14 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
 - **Automatic backups never touch localStorage.** They are JSON files in
   `%APPDATA%\Quartet Office\backups\`, written through IPC and rotated to seven.
   The renderer's store is too small to hold a second copy of itself.
-- **PDF, DOCX and XLSX are real files, not downloads.** PDF is printed by a
-  hidden `BrowserWindow` in `desktop/main.js`, so the page you print must be a
-  complete standalone HTML string (inline images, no app CSS). DOCX/XLSX are
-  built in the renderer with `App.Zip` (stored entries, no compression) — Office
-  reads them, and no npm package is involved. Excel import expands the chosen
-  file in the main process (`zlib.inflateRawSync`) and sends only XML parts over
-  the bridge; the renderer never touches a path.
+- **PDF, DOCX, XLSX, ODF and legacy files are real files, not downloads.** PDF
+  is printed by a hidden `BrowserWindow` in `desktop/main.js`, so the page you
+  print must be a complete standalone HTML string (inline images, no app CSS).
+  DOCX/XLSX/ODF/EPUB are built in the renderer with `App.Zip` (stored entries, no
+  compression); `.doc`/`.xls` are compound files from `js/formats/writers.js`.
+  Office and LibreOffice read them, and no npm package is involved. Excel import
+  expands the chosen file in the main process (`zlib.inflateRawSync`) and sends
+  only XML parts over the bridge; the renderer never touches a path.
 - **DOCX export is asynchronous and carries page setup.** `docxParts()` returns
   the part list, `docxBlob()` wraps it for download; both are promises because
   inline images are measured and redrawn first. The writer emits `w:sectPr`
@@ -449,11 +452,14 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   rows, fills and `gridSpan`, and explicit image extents. Word and LibreOffice
   both open it; a one-page A4 smoke document round-trips through LibreOffice at
   the same page count and 0.9 in margins.
-- **Word means `.docx`, not a renamed web page.** Docs used to offer a
-  "Word-compatible page (.doc)" that wrote HTML with a `.doc` extension. That
-  export is gone: the Word button writes real OOXML `.docx`, and the plain
-  interchange format is Markdown (`.md`). Do not add an HTML download that
-  claims to be a Word document.
+- **Every offered export is a real file.** Docs used to offer a
+  "Word-compatible page (.doc)" that wrote HTML with a `.doc` extension; that is
+  gone. `.docx` is OOXML, `.doc` is a real Word 97 compound file that carries
+  text only, `.odt`/`.fodt` are OpenDocument, `.rtf` is RTF, `.epub` is an EPUB
+  container, and `.xls` is BIFF8. The `.doc` toast says it is text-only; use
+  `.docx` or `.odt` for runs, tables and pictures. `.ppt` writing is deliberately
+  not offered: there is no reliable PowerPoint 97 binary writer, and a renamed
+  `.pptx` or ODP would be the same lie. Use `.pptx` or `.odp` for decks.
 - **Legacy Word and PowerPoint keep text, not layout.** `.doc` reads the FIB,
   the table stream and the piece table; `.ppt` reads the Slide records (and the
   older `SlideListWithText` index). Paragraphs, field results, slide order,

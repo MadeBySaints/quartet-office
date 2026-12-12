@@ -3,11 +3,11 @@
 How the suite works and why. Paths are in `index.md`; rules and commands in
 `AGENTS.md`.
 
-Last verified: 2026-12-11 · v3.1.0 · one window with Docs/Sheets/Slides/Photos
+Last verified: 2026-12-12 · v3.1.0 · one window with Docs/Sheets/Slides/Photos
 tabs, a navigation-guarded, sandboxed shell with
 a CSP and sender-checked IPC, undo/redo, growable sheets with merges,
-number formats, named ranges and styled XLSX import/export, DOCX import and
-DOCX/PPTX/PDF export, Docs safe links/image budget/table tools/find options,
+number formats, named ranges and styled XLSX/ODS/XLS import/export, DOCX/ODT/DOC
+import and DOCX/DOC/ODT/FODT/RTF/EPUB/PPTX/ODP/FODP/PDF export, Docs safe links/image budget/table tools/find options,
 PPTX import with themes/layouts/group transforms, a per-layout deck master,
 editable slide tables, a presenter window, editable PDF text and picture import
 with a page-image fallback, per-element builds
@@ -661,6 +661,17 @@ main process and sends only XML parts plus supported media; `js/docx.js` maps th
 body to editable HTML (headings, runs, lists, tables, pictures, safe links) and
 counts unsupported objects. It is structural, not a Word clone — masters, themes,
 floating shapes and fields are dropped, and the UI says so.
+
+**Every offered export is a real file.** `js/formats/writers.js` builds ODT,
+FODT, ODS, FODS, ODP, FODP, RTF, EPUB, Word 97 `.doc` and BIFF8 `.xls` from the
+same shapes the editors use. ODF needs its `mimetype` entry first and stored,
+plus `xmlns:of` for formulas; the DOC/XLS writers build a small compound file.
+Tests read every output back with the existing reader. The `.doc` writer carries
+paragraphs, list markers and table cells only, and the toast says so; use
+`.docx` or `.odt` for runs, tables and pictures. `.ppt` writing is deliberately
+absent: there is no reliable PowerPoint 97 binary writer, and a renamed `.pptx`
+would be the same fake-format mistake. Use `.pptx` or `.odp`. ODF, RTF and EPUB
+cannot carry VBA.
 
 **Conditional formatting.** Rules live on `tab.rules` with a rectangle, a type
 (`gt`, `lt`, `between`, `contains`) and a fill colour. `paintCell` evaluates them

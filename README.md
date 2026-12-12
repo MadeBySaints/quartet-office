@@ -36,24 +36,27 @@ content is sample data created for the README, not a mockup.
 
 Write long-form documents with headings, lists, tables, images and links. Find
 and replace across the open document or every document; insert images with an
-automatic size budget; export to Word (`.docx`), Markdown, HTML, plain text or
-PDF; import Word documents with headings, runs, lists, tables and pictures,
-plus RTF, Markdown and EPUB books.
+automatic size budget; export to Word (`.docx`), Word 97 (`.doc`, text only),
+OpenDocument (`.odt`/`.fodt`), RTF, EPUB, Markdown, HTML, plain text or PDF;
+import Word documents with headings, runs, lists, tables and pictures, plus RTF,
+OpenDocument, Markdown and EPUB books.
 
 ### Sheets
 
 Build workbooks with formulas, named ranges, cross-sheet references, formats,
 borders, merged cells, frozen rows, conditional formatting and list/number
-validation. Import styled `.xlsx` files and export workbooks with styles,
-merges, rules and validation. PDF and CSV export are included; charts that a
-spreadsheet format cannot carry are reported instead of silently dropped.
+validation. Import styled `.xlsx`, `.xls` or `.ods` files and export workbooks
+with styles, merges, rules and validation to `.xlsx`, `.xls` (BIFF8) or
+`.ods`/`.fods`. PDF and CSV export are included; charts that a spreadsheet
+format cannot carry are reported instead of silently dropped.
 
 ### Slides
 
 Create decks with a deck master, per-layout overrides, rich text, images, tables,
 element builds and transitions. Present in a separate presenter window with
 speaker notes, next-slide preview and a timer. Export to PowerPoint (`.pptx`),
-PDF or HTML; import PowerPoint decks with themes, layouts and grouped pictures.
+OpenDocument (`.odp`/`.fodp`), PDF or HTML; import PowerPoint decks with themes,
+layouts and grouped pictures.
 
 ### Photos
 
@@ -204,8 +207,11 @@ every Microsoft Office feature:
   SmartScreen warning, but Windows Smart App Control and antivirus products can
   still warn. See [docs/SIGNING.md](docs/SIGNING.md) if you ever want a
   maintainer-signed binary instead.
-- DOCX/PPTX/XLSX import is structural, not lossless. Themes, masters, effects,
-  charts, SmartArt and unsupported media may be dropped or reported.
+- DOCX/PPTX/XLSX/ODF import is structural, not lossless. Themes, masters,
+  effects, SmartArt and unsupported media may be dropped or reported.
+- The Word 97 `.doc` export carries text only; use `.docx` or `.odt` for runs,
+  tables and pictures. A genuine PowerPoint 97 `.ppt` writer is not offered;
+  Slides exports `.pptx` or `.odp`.
 - XLSX export carries values, styles, merges, conditional rules and validation;
   charts are reported as not exported.
 - There is no real-time collaboration, cloud storage or automatic updater yet.
@@ -221,7 +227,7 @@ renderer and no framework.
 ```bash
 npm ci                  # install the lockfile exactly (or double-click build.cmd)
 npm start              # run the app with one window
-npm test               # node:test: ZIP/DOCX/PPTX/formula/migration/path/package tests
+npm test               # node:test: ZIP/OOXML/ODF/writer/formula/migration/path/package tests
 npm run package        # build the portable executable in dist/office/
 npm run package:linux  # build the Linux x64 AppImage in dist/linux/
 npm run installer      # build the per-user NSIS setup in dist/installers/office/
