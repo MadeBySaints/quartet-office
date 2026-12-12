@@ -4,6 +4,9 @@
 
 ### Added
 
+- The Slides home screen now has *Open file*, *Import PPTX*, *PDF pages* and
+  *Images* next to *New deck*, matching Docs and Sheets. The same actions stay
+  in the editor's Insert tab.
 - Word 97-2003 (`.doc`, `.dot`) opens through *Open file* as editable text.
   Paragraphs and field results are kept; table layout, pictures and fields are
   counted and named as dropped.

@@ -202,6 +202,25 @@ test("a .pptx container reaches the deck reader", async () => {
   assert.match(App.calls.pptx.media["ppt/media/photo.jpg"], /^data:image\/jpeg;base64,/);
 });
 
+test("the Slides home offers the same open and import actions as Docs and Sheets", () => {
+  const page = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  const slides = fs.readFileSync(path.join(ROOT, "js", "slides.js"), "utf8");
+  const importers = fs.readFileSync(path.join(ROOT, "js", "importers.js"), "utf8");
+  const start = page.indexOf('id="slides-home"');
+  const end = page.indexOf('id="slides-files"');
+  assert.ok(start !== -1 && end > start, "the Slides home screen is present");
+  const home = page.slice(start, end);
+  ["slides-home-open-file", "slides-home-import-pptx", "slides-home-import-pdf",
+    "slides-home-import-images"].forEach(id => {
+    assert.ok(home.indexOf('id="' + id + '"') !== -1, id + " must sit on the Slides home");
+  });
+  ["slides-import-pptx", "slides-home-import-pptx", "slide-import-pdf", "slides-home-import-pdf",
+    "slide-import-images", "slides-home-import-images"].forEach(id => {
+    assert.ok(slides.indexOf('"' + id + '"') !== -1, id + " must be wired");
+  });
+  assert.match(importers, /slides-home-open-file/);
+});
+
 test("the desktop bridge and the shell expose the one picker", () => {
   const preload = fs.readFileSync(path.join(ROOT, "desktop", "preload.js"), "utf8");
   const main = fs.readFileSync(path.join(ROOT, "desktop", "main.js"), "utf8");

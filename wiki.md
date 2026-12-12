@@ -3,7 +3,7 @@
 How the suite works and why. Paths are in `index.md`; rules and commands in
 `AGENTS.md`.
 
-Last verified: 2026-12-11 · v3.1.0 · one window with Docs/Sheets/Slides/Photos
+Last verified: 2026-12-12 · v3.1.0 · one window with Docs/Sheets/Slides/Photos
 tabs, a navigation-guarded, sandboxed shell with
 a CSP and sender-checked IPC, undo/redo, growable sheets with merges,
 number formats, named ranges and styled XLSX import/export, DOCX import and
@@ -607,9 +607,12 @@ inside a table and offers row/column add/delete, merge/split, header toggle and
 width; it keeps its own 20-step HTML snapshot undo so a table edit does not rely
 on the browser's contenteditable undo.
 
-**One picker opens the other formats.** The *Open file* buttons call
-`App.importers.open(app)`. `quartet:format-pick` reads the chosen file in the
-main process and returns bytes, or a ZIP's named entries; the registry in
+**One picker opens the other formats.** The *Open file* buttons on the Docs,
+Sheets and Slides home screens call `App.importers.open(app)`; the Slides home
+also shows *Import PPTX*, *PDF pages* and *Images*, and those three actions are
+bound to both the home and Insert-tab buttons. The chosen file comes through
+`quartet:format-pick`, which reads it in the main process and returns bytes, or
+a ZIP's named entries; the registry in
 `js/importers.js` finds a reader by extension (a module in `js/formats/` adds
 its own). The shell caps a pick at 120 MB, an expanded archive at 256 MB and
 5000 parts. Only the XML parts and supported pictures a reader asks for cross

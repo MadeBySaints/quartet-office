@@ -337,7 +337,8 @@
   /* The three home buttons and the Slides ribbon button share this picker. */
   function wire(){
     if(typeof document === "undefined") return;
-    [["docs-open-file", "docs"], ["sheets-open-file", "sheets"], ["slides-open-file", "slides"]]
+    [["docs-open-file", "docs"], ["sheets-open-file", "sheets"],
+      ["slides-open-file", "slides"], ["slides-home-open-file", "slides"]]
       .forEach(pair => {
         const button = document.getElementById(pair[0]);
         if(button) button.addEventListener("click", () => open(pair[1]));

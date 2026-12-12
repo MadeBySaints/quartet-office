@@ -53,7 +53,8 @@ spreadsheet format cannot carry are reported instead of silently dropped.
 Create decks with a deck master, per-layout overrides, rich text, images, tables,
 element builds and transitions. Present in a separate presenter window with
 speaker notes, next-slide preview and a timer. Export to PowerPoint (`.pptx`),
-PDF or HTML; import PowerPoint decks with themes, layouts and grouped pictures.
+PDF or HTML; import PowerPoint decks with themes, layouts and grouped pictures
+from the home screen, or open a PDF or image set there.
 
 ### Photos
 

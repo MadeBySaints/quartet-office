@@ -3,7 +3,7 @@
 Read this first in a new session. `index.md` maps every file and every place data
 lives; `wiki.md` explains how the pieces fit together and how to verify a change.
 
-Last verified: 2026-12-11 · app version 3.1.0 · one window with Docs, Sheets,
+Last verified: 2026-12-12 · app version 3.1.0 · one window with Docs, Sheets,
 Slides and Photos tabs · a hardened shell (CSP, navigation
 guard, IPC sender check), theme switching, ribbon tabs, a startup that resumes
 the last program tab (or pins Docs), command palette and global file search, Docs find & replace (options and all-document
@@ -97,6 +97,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | Sheets XLSX import/export | `js/sheets.js` (`importWorkbook`, `parseRules`, `parseFreeze`, `xlsxBlob`, `sheetXml`), `desktop/main.js` (`quartet:xlsx-pick`) |
 | Sheets card smoke probe | `desktop/smoke-sheets.js`, run by `desktop/main.js` `--smoke` |
 | Slide layouts and deck themes | `js/slides.js` (`LAYOUTS`, `THEMES`) |
+| Slides home open and import actions | `index.html` (`#slides-home`), `js/slides.js` (`bindImportActions`), `js/importers.js` (`wire`) |
 | Storage, file index, modals, backup/restore, startup | `js/shared.js` |
 | File browser cards used by Docs/Sheets/Slides | `js/home.js` |
 | Document editor, import/export | `js/docs.js` |
@@ -145,7 +146,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 222 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
+npm test                  # node:test — 223 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
 npm start                 # the app: one window with program tabs
 build.cmd                 # double-click source build: Node bootstrap, npm ci, tests, portable + installer
 build.sh                  # Linux source build: system Node 20+, npm ci, tests, AppImage
@@ -460,8 +461,11 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   titles and body text survive. Tables, pictures, styles, layout and animation
   are counted and named as dropped in the toast — never invented. Keep that
   wording when the readers grow.
-- **New formats use one picker.** `#docs-open-file`, `#sheets-open-file` and
-  `#slides-open-file` call `App.importers.open(app)`. `quartet:format-pick` in
+- **New formats use one picker.** `#docs-open-file`, `#sheets-open-file`,
+  `#slides-open-file` and `#slides-home-open-file` call
+  `App.importers.open(app)`. Slides shows the same four actions on its home
+  header as the editor Insert tab (`bindImportActions` binds both) so a user
+  does not have to open a deck to import one. `quartet:format-pick` in
   `desktop/main.js` returns the chosen file's bytes, or the named entries of a
   ZIP container; a reader registered in `js/importers.js` (or a module in
   `js/formats/` loaded after it) turns those into a document, workbook or deck.
