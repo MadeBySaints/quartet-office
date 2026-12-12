@@ -3,7 +3,7 @@
 Read this first in a new session. `index.md` maps every file and every place data
 lives; `wiki.md` explains how the pieces fit together and how to verify a change.
 
-Last verified: 2026-12-11 · app version 3.1.0 · one window with Docs, Sheets,
+Last verified: 2026-12-12 · app version 3.1.0 · one window with Docs, Sheets,
 Slides and Photos tabs · a hardened shell (CSP, navigation
 guard, IPC sender check), theme switching, ribbon tabs, a startup that resumes
 the last program tab (or pins Docs), command palette and global file search, Docs find & replace (options and all-document
@@ -15,8 +15,9 @@ XLSX/PDF (styled XLSX import **and** export, including freeze panes, conditional
 rules, merges and validation; charts are reported as skipped), slide rich text, free-placed
 images, a per-layout deck master, editable slide tables, a presenter window,
 slide and element builds, transitions, numbers, PPTX/PDF/HTML export, `.pptx`
-import with themes and group transforms, editable PDF text and picture import
-with a page-image fallback, the File backstage,
+import with themes and group transforms, PDF import with positioned text,
+forms/notes, clipping and Standard-handler decryption (plus a page-image
+fallback), the File backstage,
 undo/redo, per-file version history, automatic rotating backups, Photos (a Fabric.js photo editor with
 tabs, saved and pinned projects, non-destructive crop/resize, batch export,
 groups/masks/blends, curves/levels, annotation/redaction and Docs/Slides hand-off) and BYOC
@@ -127,7 +128,8 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | Deck master, per-layout overrides, element builds | `js/slides.js` (`masterValues`, `masterValuesFor`, `applyMaster`, `buildTargets`), `styles.css` |
 | Slide tables | `js/slides.js` (`renderTables`, `tablePrint`), `js/pptx.js` (`tableFrame`) |
 | Presenter view | `presenter.html`, `js/presenter.js`, `desktop/main.js` (`openPresenter`) |
-| PDF text and picture import | `js/formats/pdf.js` (`App.pdfEdit`, tested by `test/pdf.test.js`); button `#slide-import-pdf` in `js/slides.js` |
+| PDF text, forms, annotations and clipping | `js/formats/pdf.js` (`App.pdfEdit`, tested by `test/pdf.test.js`); button `#slide-import-pdf` in `js/slides.js` |
+| PDF Standard security handler | `js/formats/pdfcrypt.js` (`App.pdfCrypt`, tested by `test/pdfcrypt.test.js`) |
 | PDF page-image fallback | `js/slides.js` (`imageDeck`), `desktop/main.js` (`quartet:pdf-import`) |
 | Named ranges | `js/sheets.js` (`book.names`, `openNames`) |
 | Slide animations and Apply to all | `js/slides.js`, rules in `styles.css` |
@@ -145,7 +147,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 222 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
+npm test                  # node:test — 236 tests: ZIP, DOCX, PPTX, PDF (including encryption), ODF, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
 npm start                 # the app: one window with program tabs
 build.cmd                 # double-click source build: Node bootstrap, npm ci, tests, portable + installer
 build.sh                  # Linux source build: system Node 20+, npm ci, tests, AppImage
@@ -540,16 +542,21 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   still owns the deck; the presenter never writes a file. Notes, next slide and
   the elapsed timer stay on the presenter screen. Close either window and both
   end the show.
-- **PDF import reads the page first, then falls back to pictures.**
-  `js/formats/pdf.js` expands xref tables and streams, the page tree, Flate
-  content streams, fonts (ToUnicode or WinAnsi) and image XObjects. Text runs
-  become the slide title and body, which stay editable; pictures keep their
-  page geometry and painted paths become one SVG layer. Encrypted PDFs are
-  refused. `#slide-import-pdf` falls back to `quartet:pdf-import`, which
-  captures each page from a hidden `BrowserWindow` with `plugins: true` into a
-  full-bleed PNG. The original PDF is only read. No PDF library is bundled and
-  no page is modified. The smoke probe accepts either path and checks the
-  fallback separately.
+- **PDF import keeps the page geometry.** `js/formats/pdf.js` expands xref
+  tables and streams, the page tree, Flate content streams, fonts (ToUnicode or
+  WinAnsi), image XObjects and clipping paths. Each text line becomes a placed
+  `slide.texts` box at its page position with its size, colour and alignment;
+  the title/body fields stay as a fallback but are hidden when boxes exist.
+  Pictures keep their page geometry and painted paths become one SVG layer.
+  Text/free-text/note/link/widget annotations import as positioned boxes or
+  notes, and text outside its clip path is dropped. Encrypted files go through
+  `js/formats/pdfcrypt.js` (Standard handler, RC4/AES, empty or entered
+  password); a non-Standard handler is refused. `#slide-import-pdf` falls back
+  to `quartet:pdf-import`, which captures each page from a hidden
+  `BrowserWindow` with `plugins: true` into a full-bleed PNG. The original PDF
+  is only read. No PDF library is bundled and no page is modified. Rotated
+  glyphs, live AcroForm behaviour and some annotation looks are approximate;
+  the 20-page and 320-box caps remain.
 - **SMTP is implemented on `net`/`tls`.** No mail library: `smtpSession()` speaks
   EHLO/STARTTLS/AUTH PLAIN (LOGIN only when the server does not know PLAIN) /
   MAIL/RCPT/DATA, validates certificates, and base64-encodes a UTF-8 plain-text

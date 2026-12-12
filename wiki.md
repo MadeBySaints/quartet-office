@@ -3,14 +3,15 @@
 How the suite works and why. Paths are in `index.md`; rules and commands in
 `AGENTS.md`.
 
-Last verified: 2026-12-11 · v3.1.0 · one window with Docs/Sheets/Slides/Photos
+Last verified: 2026-12-12 · v3.1.0 · one window with Docs/Sheets/Slides/Photos
 tabs, a navigation-guarded, sandboxed shell with
 a CSP and sender-checked IPC, undo/redo, growable sheets with merges,
 number formats, named ranges and styled XLSX import/export, DOCX import and
 DOCX/PPTX/PDF export, Docs safe links/image budget/table tools/find options,
 PPTX import with themes/layouts/group transforms, a per-layout deck master,
-editable slide tables, a presenter window, editable PDF text and picture import
-with a page-image fallback, per-element builds
+editable slide tables, a presenter window, PDF import with positioned
+text, forms/notes and Standard-handler decryption (with a page-image fallback),
+per-element builds
 and PPTX timing, per-file version history, search across every file, the
 Fabric.js Photos editor with tabs, saved projects and annotation, and BYOC
 connectors (Discord, Slack/Teams/generic webhooks and SMTP email) in place.
@@ -716,16 +717,20 @@ window ends the show; the presenter never writes the deck.
 **PDF text, pictures and page images.** `PDF pages` first opens a PDF through
 `App.importers` and `js/formats/pdf.js`. The reader expands an xref table or
 stream, the page tree, Flate content streams, fonts (ToUnicode CMap, otherwise
-WinAnsi) and image XObjects. Text runs become the slide title and body, which
-stay editable; pictures keep their page geometry; painted paths become one SVG
-layer behind the text. An encrypted PDF is refused. A scanned page has no text,
-so its picture is the slide; if the file cannot be read at all, the button falls
-back to `quartet:pdf-import`, which captures each page from a hidden
-`BrowserWindow` with Chromium's PDF viewer into a full-bleed PNG. `Images`
-imports image files the same way. The source PDF is only read. Limits: complex
-fonts fall back to WinAnsi, forms and annotations are not separate objects,
-inline images are skipped, and a two-column page reads in line order rather
-than column order.
+WinAnsi), image XObjects and clipping paths. Each text line becomes a positioned
+`slide.texts` box with its page coordinates, size, colour and alignment, so the
+page is not poured into the title/body fields. Pictures keep their page
+geometry; painted paths become one SVG layer behind the text. Text, free-text,
+note, link and widget annotations become positioned boxes or notes, and text
+outside a clip path is dropped. `js/formats/pdfcrypt.js` opens Standard-handler
+files (RC4/AES, empty or entered password); a non-Standard handler is refused.
+A scanned page has no text, so its picture is the slide; if the file cannot be
+read at all, the button falls back to `quartet:pdf-import`, which captures each
+page from a hidden `BrowserWindow` with Chromium's PDF viewer into a full-bleed
+PNG. `Images` imports image files the same way. The source PDF is only read.
+Limits: rotated glyphs, live AcroForm behaviour and some annotation looks are
+approximate, complex fonts fall back to WinAnsi, inline images are skipped, and
+the 20-page/320-box caps remain.
 
 **Public issue reporting.** The rail's `Report an issue` link calls the existing
 sender-checked `quartet:open-external` IPC with the GitHub `issues/new` URL. It

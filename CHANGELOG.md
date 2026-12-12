@@ -29,13 +29,15 @@
   (`.dbf`), Lotus 1-2-3 (`.wk1`) and SYLK (`.slk`) workbooks. Values, sheet
   names, merges, simple styles and dates are kept where the format carries
   them; the import summary names what was not kept.
-- Slides can import a PDF as editable text. A dependency-free reader expands
-  the cross-reference table or stream, the page tree, Flate content streams and
-  fonts (ToUnicode or WinAnsi), then puts the text in the slide title and body,
-  pictures in free-placed layers and painted paths in one vector layer. Text
-  flows into the slide body, so the original line positions are not rebuilt as
-  free text boxes; forms, annotations and clipping are not imported. Encrypted
-  PDFs are refused; scanned or unreadable pages still fall back to page images.
+- Slides imports a PDF with its page geometry: each text line becomes an
+  editable, positioned text box with its size, colour and alignment. Pictures
+  keep their placement, painted paths become one vector layer, and text outside
+  its clipping path is dropped. Text, free-text, note, link and widget
+  annotations, field values and clipping paths import too. Encrypted PDFs with
+  the Standard security handler (RC4/AES, empty or entered password) open; a
+  non-Standard handler is refused with a clear message. Rotated glyphs, live
+  form behaviour and some annotation looks remain approximate; scanned or
+  unreadable pages still fall back to page images.
 - `test/fixtures/` holds a real DOCX, XLSX, PPTX, PDF, CSV, text, HTML,
   Markdown, ODF, RTF and EPUB sample, plus legacy Office samples.
   `test/layout.test.js` checks that headings, bold runs, tables, pictures,

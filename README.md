@@ -54,6 +54,8 @@ Create decks with a deck master, per-layout overrides, rich text, images, tables
 element builds and transitions. Present in a separate presenter window with
 speaker notes, next-slide preview and a timer. Export to PowerPoint (`.pptx`),
 PDF or HTML; import PowerPoint decks with themes, layouts and grouped pictures.
+A PDF opens with each text line at its page position, its forms and notes, and
+Standard-handler encryption support.
 
 ### Photos
 
@@ -206,6 +208,9 @@ every Microsoft Office feature:
   maintainer-signed binary instead.
 - DOCX/PPTX/XLSX import is structural, not lossless. Themes, masters, effects,
   charts, SmartArt and unsupported media may be dropped or reported.
+- PDF import keeps positioned text, forms and notes, but rotated glyphs, live
+  form behaviour and some annotation appearance are approximate. Only the
+  Standard PDF security handler is supported.
 - XLSX export carries values, styles, merges, conditional rules and validation;
   charts are reported as not exported.
 - There is no real-time collaboration, cloud storage or automatic updater yet.
