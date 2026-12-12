@@ -204,8 +204,10 @@ every Microsoft Office feature:
   SmartScreen warning, but Windows Smart App Control and antivirus products can
   still warn. See [docs/SIGNING.md](docs/SIGNING.md) if you ever want a
   maintainer-signed binary instead.
-- DOCX/PPTX/XLSX import is structural, not lossless. Themes, masters, effects,
-  charts, SmartArt and unsupported media may be dropped or reported.
+- DOCX/PPTX/XLSX and legacy `.doc`/`.ppt` import is structural, not lossless.
+  Legacy files now keep run formatting, tables, inline pictures, layout colour
+  and simple builds, but headers/footers, WMF/EMF, SmartArt and complex effects
+  may still be dropped or reported.
 - XLSX export carries values, styles, merges, conditional rules and validation;
   charts are reported as not exported.
 - There is no real-time collaboration, cloud storage or automatic updater yet.

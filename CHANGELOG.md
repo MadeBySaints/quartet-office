@@ -4,12 +4,14 @@
 
 ### Added
 
-- Word 97-2003 (`.doc`, `.dot`) opens through *Open file* as editable text.
-  Paragraphs and field results are kept; table layout, pictures and fields are
-  counted and named as dropped.
-- PowerPoint 97-2003 (`.ppt`, `.pps`) opens as an editable deck. Slide order,
-  titles and body text are kept; layout and pictures are counted and named as
-  dropped.
+- Word 97-2003 (`.doc`, `.dot`) import keeps run formatting (bold, italic,
+  underline, strike, size, colour, highlight, alignment and indents), tables and
+  inline OfficeArt pictures as well as paragraphs and field results.
+  Headers/footers, WMF/EMF, text boxes and fields are still counted as dropped.
+- PowerPoint 97-2003 (`.ppt`, `.pps`) import keeps picture shapes and geometry,
+  the slide colour scheme and simple animation atoms as builds, plus slide
+  order and title/body text. Masters, themes, SmartArt and complex effects are
+  still counted as dropped.
 - The Docs, Sheets and Slides screens have an *Open file* button. One picker
   and one registry (`js/importers.js`) choose the reader: Word macro and
   template containers (`.docx`, `.docm`, `.dotx`, `.dotm`), Excel (`.xlsx`,

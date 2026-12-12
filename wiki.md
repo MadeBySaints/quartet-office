@@ -643,15 +643,18 @@ workbook to the 400 × 60 grid and creates it through `App.files.create`. The
 import summary always names what was left behind (charts, pictures, colours,
 .xlsb styles and dates); nothing is invented to look complete.
 
-**The 97-2003 formats give back text, not layout.** `.doc`/`.dot` is a compound
-file: `js/formats/doc.js` reads the FIB, the piece table (CLX) and its text
-pieces, strips field instructions but keeps their results, and turns `\r` into
-paragraphs. Tables, pictures, styles and sections are counted, not guessed.
-`.ppt`/`.pps` reads the `PowerPoint Document` record tree, groups text with the
-`SlideListWithText` containers in slide order, and separates title from body
-with `TextHeaderAtom`. Layout, themes, pictures and animation are counted as
-dropped. `test/fixtures/sample.doc` and `sample.ppt` are real compound files,
-built by `test/fixtures/build-legacy-word.js`.
+**The 97-2003 formats keep formatting and pictures, with named limits.**
+`.doc`/`.dot` is a compound file: `js/formats/doc.js` reads the FIB, the piece
+table (CLX), its CHPX/PAPX runs, tables and inline OfficeArt pictures. Bold,
+italic, underline, strike, size, colour, highlight, alignment and indents become
+real HTML; field results stay and field instructions are dropped. Headers,
+footnotes and text boxes are counted, not guessed. `.ppt`/`.pps` reads the
+`PowerPoint Document` record tree, groups text by `SlideListWithText` in slide
+order, and keeps title/body text, picture shapes with geometry, the slide colour
+scheme and simple `AnimationInfoAtom` values as builds. Masters, themes,
+SmartArt and complex effects are counted as dropped. `test/fixtures/fidelity.doc`
+and `fidelity.ppt` are real compound files built by
+`test/fixtures/build-legacy-fidelity.js`.
 
 **DOCX is written and read locally.** `docxParts()` assembles the OOXML parts and
 `docxBlob()` returns the bytes; the writer emits A4 page setup and margins, a

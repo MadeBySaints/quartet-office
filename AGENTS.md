@@ -3,7 +3,7 @@
 Read this first in a new session. `index.md` maps every file and every place data
 lives; `wiki.md` explains how the pieces fit together and how to verify a change.
 
-Last verified: 2026-12-11 · app version 3.1.0 · one window with Docs, Sheets,
+Last verified: 2026-12-12 · app version 3.1.0 · one window with Docs, Sheets,
 Slides and Photos tabs · a hardened shell (CSP, navigation
 guard, IPC sender check), theme switching, ribbon tabs, a startup that resumes
 the last program tab (or pins Docs), command palette and global file search, Docs find & replace (options and all-document
@@ -15,8 +15,9 @@ XLSX/PDF (styled XLSX import **and** export, including freeze panes, conditional
 rules, merges and validation; charts are reported as skipped), slide rich text, free-placed
 images, a per-layout deck master, editable slide tables, a presenter window,
 slide and element builds, transitions, numbers, PPTX/PDF/HTML export, `.pptx`
-import with themes and group transforms, editable PDF text and picture import
-with a page-image fallback, the File backstage,
+import with themes and group transforms, legacy `.doc`/`.ppt` import that keeps
+runs, tables, pictures, layout colour and simple builds, editable PDF text and
+picture import with a page-image fallback, the File backstage,
 undo/redo, per-file version history, automatic rotating backups, Photos (a Fabric.js photo editor with
 tabs, saved and pinned projects, non-destructive crop/resize, batch export,
 groups/masks/blends, curves/levels, annotation/redaction and Docs/Slides hand-off) and BYOC
@@ -111,8 +112,8 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | Legacy compound files (`.doc`, `.xls`, `.ppt`, `.pps`) | `js/formats/cfb.js` (tested by `test/cfb.test.js`) |
 | OpenDocument import (`.odt`/`.ott`, `.ods`/`.ots`, `.odp`/`.otp`) | `js/formats/odf.js` (tested by `test/odf.test.js`) |
 | Legacy spreadsheets (`.xls`, `.xlsb`, `.dbf`, `.wk1`, `.slk`) | `js/formats/xls.js`, `xlsb.js`, `dbf.js`, `wk1.js`, `slk.js`; shared creation in `legacy-sheets.js` |
-| Word 97-2003 text import (`.doc`, `.dot`) | `js/formats/doc.js` (tested by `test/doc.test.js`) |
-| PowerPoint 97-2003 text import (`.ppt`, `.pps`) | `js/formats/ppt.js` (tested by `test/ppt.test.js`) |
+| Word 97-2003 import (`.doc`, `.dot`): runs, tables, pictures | `js/formats/doc.js` (tested by `test/doc.test.js`) |
+| PowerPoint 97-2003 import (`.ppt`, `.pps`): text, pictures, layout colour, builds | `js/formats/ppt.js` (tested by `test/ppt.test.js`) |
 | Formula engine (ranges, names, criteria, Excel error codes) | `js/formula.js` (60 cases in `test/formula.test.js`); grid in `js/sheets.js` |
 | Legacy storage migration | `js/migrate.js` (tested by `test/migrate.test.js`) |
 | Asset protocol containment | `desktop/asset-path.js` (tested by `test/path.test.js`) |
@@ -454,12 +455,15 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   export is gone: the Word button writes real OOXML `.docx`, and the plain
   interchange format is Markdown (`.md`). Do not add an HTML download that
   claims to be a Word document.
-- **Legacy Word and PowerPoint keep text, not layout.** `.doc` reads the FIB,
-  the table stream and the piece table; `.ppt` reads the Slide records (and the
-  older `SlideListWithText` index). Paragraphs, field results, slide order,
-  titles and body text survive. Tables, pictures, styles, layout and animation
-  are counted and named as dropped in the toast — never invented. Keep that
-  wording when the readers grow.
+- **Legacy import keeps runs, tables, pictures, layout colour and simple
+  builds, not everything.** `.doc` reads the FIB, table stream, piece table,
+  CHPX/PAPX runs, tables and inline OfficeArt pictures; bold, italic, underline,
+  strike, size, colour, highlight, alignment and indents become HTML. `.ppt`
+  keeps title/body text, picture shapes and geometry, the slide colour scheme
+  and simple `AnimationInfoAtom` values as builds. Headers/footers, WMF/EMF,
+  text boxes, SmartArt, masters, themes and complex effects are counted and
+  named as dropped — never invented. Keep that wording honest when the readers
+  grow.
 - **New formats use one picker.** `#docs-open-file`, `#sheets-open-file` and
   `#slides-open-file` call `App.importers.open(app)`. `quartet:format-pick` in
   `desktop/main.js` returns the chosen file's bytes, or the named entries of a
