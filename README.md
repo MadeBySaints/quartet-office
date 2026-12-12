@@ -206,6 +206,9 @@ every Microsoft Office feature:
   maintainer-signed binary instead.
 - DOCX/PPTX/XLSX import is structural, not lossless. Themes, masters, effects,
   charts, SmartArt and unsupported media may be dropped or reported.
+- Macro-enabled files keep their VBA project as opaque bytes and re-export it
+  as `.docm`/`.xlsm`/`.pptm`; macros are never run. ODF, RTF and EPUB cannot
+  carry VBA.
 - XLSX export carries values, styles, merges, conditional rules and validation;
   charts are reported as not exported.
 - There is no real-time collaboration, cloud storage or automatic updater yet.

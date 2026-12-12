@@ -175,7 +175,9 @@ and the `.docx` page size, margins, header and footer, never the stored HTML.
 `img` holds a chart as a data URL so a deck stays self-contained; `images` holds
 free-placed pictures in percentages of the slide. `normalize()` in
 `js/slides.js` fills missing fields — extend it when adding slide data so old
-decks keep opening.
+decks keep opening. A document, workbook or deck may also carry
+`vba: { name, data, size }`: base64 `vbaProject.bin`, capped at 2 MB and copied
+to macro-enabled OOXML output. It is never parsed or run.
 
 **Connectors — Discord, BYOC** (`<userData>\connectors.json`, not a file entry)
 
@@ -661,6 +663,15 @@ main process and sends only XML parts plus supported media; `js/docx.js` maps th
 body to editable HTML (headings, runs, lists, tables, pictures, safe links) and
 counts unsupported objects. It is structural, not a Word clone — masters, themes,
 floating shapes and fields are dropped, and the UI says so.
+
+**VBA is copied, never run.** `js/formats/vba.js` finds
+`word|xl|ppt/vbaProject.bin` in a macro-enabled container, checks the compound
+signature and 2 MB ceiling, and stores it as opaque base64 in the file payload.
+On export it adds the part, `application/vnd.ms-office.vbaProject` content type
+and relationship and changes the main part to its macro-enabled type, producing
+`.docm`, `.xlsm` or `.pptm`. The renderer never parses, compiles or executes a
+macro. ODF, RTF and EPUB cannot carry VBA; an oversized project is refused, not
+truncated.
 
 **Conditional formatting.** Rules live on `tab.rules` with a rectangle, a type
 (`gt`, `lt`, `between`, `contains`) and a fill colour. `paintCell` evaluates them

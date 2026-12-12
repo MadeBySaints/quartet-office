@@ -3,7 +3,7 @@
 Read this first in a new session. `index.md` maps every file and every place data
 lives; `wiki.md` explains how the pieces fit together and how to verify a change.
 
-Last verified: 2026-12-11 · app version 3.1.0 · one window with Docs, Sheets,
+Last verified: 2026-12-12 · app version 3.1.0 · one window with Docs, Sheets,
 Slides and Photos tabs · a hardened shell (CSP, navigation
 guard, IPC sender check), theme switching, ribbon tabs, a startup that resumes
 the last program tab (or pins Docs), command palette and global file search, Docs find & replace (options and all-document
@@ -16,7 +16,7 @@ rules, merges and validation; charts are reported as skipped), slide rich text, 
 images, a per-layout deck master, editable slide tables, a presenter window,
 slide and element builds, transitions, numbers, PPTX/PDF/HTML export, `.pptx`
 import with themes and group transforms, editable PDF text and picture import
-with a page-image fallback, the File backstage,
+with a page-image fallback, VBA projects preserved but never run, the File backstage,
 undo/redo, per-file version history, automatic rotating backups, Photos (a Fabric.js photo editor with
 tabs, saved and pinned projects, non-destructive crop/resize, batch export,
 groups/masks/blends, curves/levels, annotation/redaction and Docs/Slides hand-off) and BYOC
@@ -113,6 +113,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 | Legacy spreadsheets (`.xls`, `.xlsb`, `.dbf`, `.wk1`, `.slk`) | `js/formats/xls.js`, `xlsb.js`, `dbf.js`, `wk1.js`, `slk.js`; shared creation in `legacy-sheets.js` |
 | Word 97-2003 text import (`.doc`, `.dot`) | `js/formats/doc.js` (tested by `test/doc.test.js`) |
 | PowerPoint 97-2003 text import (`.ppt`, `.pps`) | `js/formats/ppt.js` (tested by `test/ppt.test.js`) |
+| VBA project copy and OOXML attachment (never run) | `js/formats/vba.js` (tested by `test/vba.test.js`) |
 | Formula engine (ranges, names, criteria, Excel error codes) | `js/formula.js` (60 cases in `test/formula.test.js`); grid in `js/sheets.js` |
 | Legacy storage migration | `js/migrate.js` (tested by `test/migrate.test.js`) |
 | Asset protocol containment | `desktop/asset-path.js` (tested by `test/path.test.js`) |
@@ -145,7 +146,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 222 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
+npm test                  # node:test — 231 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
 npm start                 # the app: one window with program tabs
 build.cmd                 # double-click source build: Node bootstrap, npm ci, tests, portable + installer
 build.sh                  # Linux source build: system Node 20+, npm ci, tests, AppImage
@@ -467,6 +468,12 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   `js/formats/` loaded after it) turns those into a document, workbook or deck.
   Register the extensions instead of adding another picker. The shell caps a
   pick at 120 MB, an expanded archive at 256 MB and 5000 parts.
+- **VBA is data, never code.** `js/formats/vba.js` copies
+  `word|xl|ppt/vbaProject.bin` as opaque base64 into
+  `{ vba: { name, data, size } }`, and attaches the same bytes plus the macro
+  content type and relationship on `.docm`/`.xlsm`/`.pptm` export. A project
+  over 2 MB is refused, not truncated. The renderer never parses or runs it;
+  ODF, RTF and EPUB cannot carry VBA and must not claim to.
 - **DOCX import is structural, not a converter.** `quartet:docx-pick` expands
   the container in the main process and sends only document/styles/numbering/
   header/footer XML plus PNG/JPEG/GIF/BMP/SVG media as data URLs. `js/docx.js`

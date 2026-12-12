@@ -3,7 +3,7 @@
 Where everything lives. Architecture and reasoning are in `wiki.md`; rules and
 commands in `AGENTS.md`.
 
-Last verified: 2026-12-11 · v3.1.0 · one app with Docs/Sheets/Slides/Photos tabs
+Last verified: 2026-12-12 · v3.1.0 · one app with Docs/Sheets/Slides/Photos tabs
 (Windows supported; Linux x64 is a source-built AppImage), shell navigation
 guard, contained asset
 protocol, CSP and honest save-failure state, storage meter, keyboard baseline,
@@ -14,8 +14,8 @@ validation, measured 400 × 60 painting, XLSX import/export with freeze panes,
 conditional rules, merges and validation (charts reported as skipped), DOCX
 import and faithful DOCX/PPTX/PDF export, Docs safe links/image budget/table
 tools/find options, per-layout deck master, slide tables, presenter view,
-PPTX timing/theme import and editable PDF text/picture import with a page-image
-fallback, per-file version history, global
+PPTX timing/theme import, editable PDF text/picture import with a page-image
+fallback, VBA projects preserved but never run, per-file version history, global
 file search, Photos with
 tabs/saved projects/annotation, and BYOC connectors (Discord, Slack, Teams,
 Email over SMTP).
@@ -36,7 +36,7 @@ Quartet Office/
 ├─ docs/screenshots/          Seeded live screenshots used by README.md
 ├─ docs/SIGNING.md            Windows signing options, current prices and the unsigned-release runbook
 ├─ js/                        Renderer (no build step, loaded in order by index.html)
-├─ test/*.test.js             node:test suites: 222 tests — ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formulas, migration, paths, single-app packaging, source build, format picker, layout fixtures, release docs, installer and Linux CI
+├─ test/*.test.js             node:test suites: 231 tests — ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formulas, migration, paths, single-app packaging, source build, format picker, layout fixtures, release docs, installer and Linux CI
 ├─ test/fixtures/             Real sample DOCX, XLSX, PPTX, PDF, CSV, text, HTML, Markdown, ODF, RTF, EPUB and legacy Office files plus their generators
 ├─ .github/workflows/checks.yml  CI: syntax, tests, portable artifact
 ├─ .github/workflows/installers.yml  CI: the installer on a clean runner; marks the installer card
@@ -68,6 +68,7 @@ and precede any import/export.
 | File | Exposes | Responsibility |
 | --- | --- | --- |
 | `js/theme-boot.js` | — | Pre-paint theme bootstrap: reads `quartet.theme` and sets `data-theme`/`data-theme-pref` before the stylesheet paints |
+| `js/formats/vba.js` | `App.formats.vba` | Finds, validates and base64-stores `vbaProject.bin` from `.docm`/`.xlsm`/`.pptm`; attaches the bytes, macro content type and relationship to OOXML output. Never parses or runs VBA; 2 MB ceiling; tested by `test/vba.test.js` |
 | `js/formats/odf.js` | `App.odf` | Dependency-free OpenDocument reader: `readText` (ODT/OTT → editable HTML), `readSheet` (ODS/OTS → workbook tabs, including formula translation, repeats and merges), `readDeck` (ODP/OTP → slides with notes, pictures and tables); DOM-free and tested by `test/odf.test.js` |
 | `js/formats/doc.js` | `App.formats.doc` | Word 97-2003 (`.doc`, `.dot`) reader: FIB, table stream, CLX piece table, cp1252/UTF-16 pieces, paragraphs, field results; counts dropped tables, pictures and fields |
 | `js/formats/ppt.js` | `App.formats.ppt` | PowerPoint 97-2003 (`.ppt`, `.pps`) reader: record tree, Slide records and `SlideListWithText` order, title/body text atoms; counts dropped shapes and pictures |
@@ -208,15 +209,15 @@ below).
 | `quartet.migrated` | `js/shared.js` | `2` once the legacy import has run |
 | `lite.doc`, `lite.sheet`, `lite.deck` | legacy builds | Read once by `migrate()`, then left alone |
 
-Backups contain `{ app: "quartet-office", version: 2, files: [{ meta, data }] }`; restore only requires `files`. They never contain a connector credential, and older backups that carry `zapchat`/`teams` are accepted with those keys ignored.
+Backups contain `{ app: "quartet-office", version: 2, files: [{ meta, data }] }`; restore only requires `files`. They never contain a connector credential, and older backups that carry `zapchat`/`teams` are accepted with those keys ignored. A document, workbook or deck payload may include `vba: { name, data, size }`, where `data` is base64 `vbaProject.bin`; it is opaque, capped at 2 MB and copied to `.docm`/`.xlsm`/`.pptm`, never run.
 
 ### Exports (what leaves the app)
 
 | App | Format | Button |
 | --- | --- | --- |
-| Docs | `.docx` (OOXML with page setup, header/footer, numbering, table styles and images), `.md`, PDF, `.html`, `.txt`, print; `.docx`, `.rtf`, `.md` and `.epub` import | ribbon right side / Import Word, Open file |
-| Sheets | `.xlsx` (all tabs, with fonts/fills/borders/alignment/number formats/date serials), CSV of the active tab, PDF; chart `.svg` | `XLSX`, `CSV`, `PDF`, chart strip |
-| Slides | `.pptx` (OOXML, with the deck master, tables, transitions and builds), PDF, self-contained `.html` deck (keyboard-navigable); `.pptx` import; editable PDF text/pictures (page-image fallback); images as slides | `PPTX`, `PDF`, `Download`, `Import PPTX`, `PDF pages`, `Images` |
+| Docs | `.docx`/`.docm` (OOXML with page setup, header/footer, numbering, table styles and images), `.md`, PDF, `.html`, `.txt`, print; `.docx`, `.rtf`, `.md` and `.epub` import | ribbon right side / Import Word, Open file |
+| Sheets | `.xlsx`/`.xlsm` (all tabs, with fonts/fills/borders/alignment/number formats/date serials), CSV of the active tab, PDF; chart `.svg` | `XLSX`, `CSV`, `PDF`, chart strip |
+| Slides | `.pptx`/`.pptm` (OOXML, with the deck master, tables, transitions and builds), PDF, self-contained `.html` deck (keyboard-navigable); `.pptx` import; editable PDF text/pictures (page-image fallback); images as slides | `PPTX`, `PDF`, `Download`, `Import PPTX`, `PDF pages`, `Images` |
 | Photos | `.png` (transparency) or `.jpg` (quality slider) at 1×, 2× or the original photo's resolution; canvas is flattened; metadata stripped; also clipboard and Docs/Slides | `Export`, `Copy image`, `To Docs`, `To Slides` |
 
 ## Find it fast

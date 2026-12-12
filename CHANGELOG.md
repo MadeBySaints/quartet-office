@@ -4,6 +4,12 @@
 
 ### Added
 
+- Macro-enabled Word, Excel and PowerPoint containers keep their VBA project.
+  `js/formats/vba.js` stores `vbaProject.bin` as opaque base64 with the file
+  (2 MB ceiling) and writes it back with the macro content type and
+  relationship as `.docm`, `.xlsm` or `.pptm`. Macros are never parsed or run.
+  ODF, RTF and EPUB exports cannot carry VBA, and an oversized project is
+  refused rather than truncated.
 - Word 97-2003 (`.doc`, `.dot`) opens through *Open file* as editable text.
   Paragraphs and field results are kept; table layout, pictures and fields are
   counted and named as dropped.
