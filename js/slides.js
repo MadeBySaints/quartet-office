@@ -1082,11 +1082,20 @@
     return meta;
   }
 
-  $("#slides-import-pptx").addEventListener("click", () => {
+  /* The home header and the editor Insert tab offer the same actions. */
+  function bindImportActions(ids, action){
+    ids.forEach(id => {
+      const button = document.getElementById(id);
+      if(button) button.addEventListener("click", action);
+    });
+  }
+
+  function pickPptx(){
     const api = window.desktop && window.desktop.pptx ? window.desktop.pptx : null;
     if(!api){ toast("PowerPoint import needs the Quartet desktop app."); return; }
     api.pick().then(importPptxResponse).catch(() => toast("Could not read that deck."));
-  });
+  }
+  bindImportActions(["slides-import-pptx", "slides-home-import-pptx"], pickPptx);
 
   function imageDeck(name, sources){
     const slides = sources.map(src => ({
@@ -1124,7 +1133,7 @@
     }).catch(() => toast("Could not render that PDF."));
   }
 
-  $("#slide-import-pdf").addEventListener("click", () => {
+  function pickPdf(){
     if(App.pdfEdit && typeof App.pdfEdit.pickAndImport === "function"){
       App.pdfEdit.pickAndImport().then(res => {
         if(res && res.fallback) pdfImageFallback();
@@ -1132,9 +1141,10 @@
       return;
     }
     pdfImageFallback();
-  });
+  }
+  bindImportActions(["slide-import-pdf", "slides-home-import-pdf"], pickPdf);
 
-  $("#slide-import-images").addEventListener("click", () => {
+  function pickImages(){
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/png,image/jpeg,image/gif,image/webp";
@@ -1148,7 +1158,8 @@
       }).catch(() => toast("Could not read those images."));
     });
     input.click();
-  });
+  }
+  bindImportActions(["slide-import-images", "slides-home-import-images"], pickImages);
 
   $("#slide-from-chart").addEventListener("click", () => {
     if(!fileId) return;
