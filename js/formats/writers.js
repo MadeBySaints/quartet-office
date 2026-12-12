@@ -1235,6 +1235,7 @@
     const media = [];
     const pageStyles = [];
     const graphicStyles = [];
+    const textStyles = [];
     const slides = Array.isArray(deck.slides) ? deck.slides : [];
     let imageNo = 0;
     let tableNo = 0;
@@ -1252,6 +1253,21 @@
     addFrameStyle("grImg", 'style:run-through="foreground" style:wrap="none" style:vertical-pos="top" style:vertical-rel="page" style:horizontal-pos="left" style:horizontal-rel="page"');
     addFrameStyle("grTable", 'style:run-through="foreground" style:wrap="none" style:vertical-pos="top" style:vertical-rel="page" style:horizontal-pos="left" style:horizontal-rel="page"');
     addFrameStyle("grBar", 'draw:fill="solid" draw:fill-color="' + accent + '" draw:stroke="none"');
+
+    /* A PDF import gives each line its own box and a size in percent of the
+       page height. Convert that back to points so the page keeps its layout. */
+    function freeTextStyle(box){
+      const name = "TextBox" + (textStyles.length + 1);
+      const size = Math.max(1, ((Number(box.size) || 2) / 100) * pageH * 28.3465);
+      const align = ["left", "center", "right", "justify"].indexOf(box.align) === -1 ? "left" : box.align;
+      const colour = /^#[0-9a-f]{6}$/i.test(box.color || "") ? box.color : "#1a1a1a";
+      textStyles.push('<style:style style:name="' + name + '" style:family="paragraph">' +
+        '<style:paragraph-properties fo:text-align="' + align + '"/>' +
+        '<style:text-properties fo:font-size="' + size.toFixed(2) + 'pt" fo:color="' + colour + '"' +
+        (box.bold ? ' fo:font-weight="bold"' : "") +
+        (box.italic ? ' fo:font-style="italic"' : "") + "/></style:style>");
+      return name;
+    }
 
     function textFrame(cls, x, y, w, h, paragraphs, styleName){
       let out = '<draw:frame presentation:class="' + cls + '" draw:style-name="grText" draw:name="' +
@@ -1310,15 +1326,26 @@
       body += '<draw:rect draw:style-name="grBar" svg:x="0cm" svg:y="0cm" svg:width="' + pageW +
         'cm" svg:height="0.35cm"/>';
 
-      const titleRuns = slide.titleHtml ? runsFromHtml(slide.titleHtml) : [runOf(slide.title || "", {})];
-      const titleY = slide.layout === "title" ? 34 : 7;
-      const titleH = slide.layout === "title" ? 20 : 20;
-      body += textFrame("title", 6, titleY, 88, titleH, [titleRuns], "Title");
+      const freeText = Array.isArray(slide.texts) ? slide.texts : [];
+      if(freeText.length){
+        /* A page imported from PDF already has its own geometry. Do not add a
+           second title or body frame on top of it. */
+        freeText.forEach(box => {
+          const styleName = freeTextStyle(box);
+          const lines = splitRuns(runsFromHtml(box.html || xml(box.text || "")));
+          body += textFrame("outline", box.x, box.y, box.w, box.h, lines.length ? lines : [[]], styleName);
+        });
+      } else {
+        const titleRuns = slide.titleHtml ? runsFromHtml(slide.titleHtml) : [runOf(slide.title || "", {})];
+        const titleY = slide.layout === "title" ? 34 : 7;
+        const titleH = slide.layout === "title" ? 20 : 20;
+        body += textFrame("title", 6, titleY, 88, titleH, [titleRuns], "Title");
 
-      const paragraphs = bodyParagraphs(slide);
-      if(paragraphs.length){
-        body += textFrame(slide.layout === "title" ? "subtitle" : "outline", 8, slide.layout === "title" ? 58 : 32, 84,
-          slide.layout === "title" ? 24 : 46, paragraphs, "Body");
+        const paragraphs = bodyParagraphs(slide);
+        if(paragraphs.length){
+          body += textFrame(slide.layout === "title" ? "subtitle" : "outline", 8, slide.layout === "title" ? 58 : 32, 84,
+            slide.layout === "title" ? 24 : 46, paragraphs, "Body");
+        }
       }
 
       (slide.images || []).forEach(image => {
@@ -1347,7 +1374,7 @@
       '<style:style style:name="TableCell" style:family="table-cell"><style:table-cell-properties fo:border="0.5pt solid #999999" fo:padding="0.1cm"/></style:style>' +
       '<style:style style:name="TableHeader" style:family="table-cell"><style:table-cell-properties fo:border="0.5pt solid #999999" fo:padding="0.1cm" fo:background-color="#eeeeee"/>' +
       '<style:text-properties fo:font-weight="bold"/></style:style>' +
-      pageStyles.join("") + graphicStyles.join("") + "</office:automatic-styles>";
+      pageStyles.join("") + graphicStyles.join("") + textStyles.join("") + "</office:automatic-styles>";
 
     const styles = '<office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="16pt"/></style:default-style></office:styles>' +
       '<office:automatic-styles><style:page-layout style:name="PM1"><style:page-layout-properties ' +

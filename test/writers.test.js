@@ -297,3 +297,16 @@ test("an imported deck exports to ODP and flat ODP", () => {
   const flatDeck = Odf.readDeck({ content: flat, styles: flat, media: {} });
   assert.equal(flatDeck.slides.length, parsed.slides.length);
 });
+
+test("a PDF-imported page keeps positioned text in ODP", () => {
+  const deck = { accent: "#c43e1c", slides: [{ title: "", body: "", images: [], tables: [],
+    texts: [{ x: 10, y: 20, w: 30, h: 5, html: "<b>Line</b>", text: "Line", size: 2,
+      color: "#112233", align: "left", bold: true, italic: false, kind: "text" }] }] };
+  const xml = text(unzip(W.odp(deck, { theme: THEME }))["content.xml"]);
+  assert.match(xml, /svg:x="2\.54cm"/);
+  assert.match(xml, /svg:y="2\.86cm"/);
+  assert.match(xml, /fo:font-size="8\.10pt"/);
+  assert.match(xml, /fo:color="#112233"/);
+  assert.match(xml, /Line/);
+  assert.doesNotMatch(xml, /presentation:class="title"/);
+});
