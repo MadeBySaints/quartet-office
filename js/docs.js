@@ -1001,7 +1001,7 @@
     try {
       const output = writers[ext](writerModel());
       download(docTitle() + "." + ext, output, type);
-      toast(label + " exported");
+      toast(label + " exported" + (ext === "doc" ? " — text only; runs, tables and pictures stay in .docx/.odt" : ""));
     } catch(error){
       toast("That document could not be written as " + label + ".");
     }

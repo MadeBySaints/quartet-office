@@ -1615,16 +1615,24 @@
 
   const BIFF_FUNCTIONS = { COUNT: 0, IF: 1, SUM: 4, AVERAGE: 5, MIN: 6, MAX: 7, ABS: 24,
     INT: 25, SIGN: 26, ROUND: 27, SQRT: 20, EXP: 21, LN: 22, LOG10: 23, MOD: 39,
-    AND: 36, OR: 37, NOT: 38, LEN: 32, TRUE: 34, FALSE: 35 };
+    AND: 36, OR: 37, NOT: 38, LEN: 32, TRUE: 34, FALSE: 35, MID: 31, VALUE: 33,
+    DATE: 65, DAY: 67, MONTH: 68, YEAR: 69, LOG: 109, LOWER: 112, UPPER: 113,
+    LEFT: 115, RIGHT: 116, TRIM: 118, COUNTA: 169, PRODUCT: 183, ROUNDUP: 212,
+    ROUNDDOWN: 213, MEDIAN: 227, SUMPRODUCT: 228, CONCATENATE: 336, POWER: 337,
+    SUMIF: 345, COUNTIF: 346, COUNTBLANK: 347, AVERAGEIF: 410 };
   const BIFF_OPS = { "+": 0x03, "-": 0x04, "*": 0x05, "/": 0x06, "^": 0x07, "&": 0x08,
     "<": 0x09, "<=": 0x0A, "=": 0x0B, ">=": 0x0C, ">": 0x0D, "<>": 0x0E };
 
   function biffRef(text){
-    const m = /^\$?([A-Z]{1,3})\$?(\d+)$/.exec(String(text || "").toUpperCase());
+    const m = /^(\$?)([A-Z]{1,3})(\$?)(\d+)$/.exec(String(text || "").toUpperCase());
     if(!m) return null;
     let col = 0;
-    for(let i = 0; i < m[1].length; i++) col = col * 26 + (m[1].charCodeAt(i) - 64);
-    return { row: parseInt(m[2], 10) - 1, col: col - 1 };
+    for(let i = 0; i < m[2].length; i++) col = col * 26 + (m[2].charCodeAt(i) - 64);
+    return { row: parseInt(m[4], 10) - 1, col: col - 1,
+      colAbs: m[1] === "$", rowAbs: m[3] === "$" };
+  }
+  function biffRefCol(ref){
+    return (ref.col & 0x3FFF) | (ref.colAbs ? 0 : 0x4000) | (ref.rowAbs ? 0 : 0x8000);
   }
 
   function biffRpn(text){
@@ -1732,11 +1740,11 @@
         push8(0x17); push8(text.length); push8(0);
         for(let i = 0; i < text.length; i++) push8(text.charCodeAt(i));
       } else if(item.kind === "bool"){ push8(0x1D); push8(item.value ? 1 : 0); push8(0); }
-      else if(item.kind === "ref"){ push8(0x44); push16(item.ref.row); push16(item.ref.col); }
+      else if(item.kind === "ref"){ push8(0x44); push16(item.ref.row); push16(biffRefCol(item.ref)); }
       else if(item.kind === "range"){
         /* ptgArea (value class) carries four coordinates; ptgRef carries one. */
         push8(0x45); push16(item.first.row); push16(item.last.row);
-        push16(item.first.col); push16(item.last.col);
+        push16(biffRefCol(item.first)); push16(biffRefCol(item.last));
       }
       else if(item.kind === "func"){
         if(BIFF_FUNCTIONS[item.name] == null) return null;

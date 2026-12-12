@@ -73,11 +73,11 @@ function fixture(name){ return unzip(new Uint8Array(fs.readFileSync(path.join(FI
 const BOOK = {
   freeze: true,
   freezeCol: true,
-  valueOf(tab, ref){ return ref === "B3" ? 14 : undefined; },
+  valueOf(tab, ref){ return ref === "B3" ? 14 : ref === "E2" ? 1 : undefined; },
   tabs: [{
     name: "Budget",
     cells: { A1: "Item", B1: "Total", A2: "Alpha", B2: "7", C2: "25%",
-      A3: "Beta", B3: "=SUM(B2:B2)*2", D3: "2026-12-11" },
+      A3: "Beta", B3: "=SUM(B2:B2)*2", D3: "2026-12-11", E2: '=COUNTIF(B2:B3,">7")' },
     style: { A1: { b: 1, bg: "#fff2cc" }, C2: { f: "pct" }, B3: { i: 1, f: "int" } },
     charts: [], rules: [], validations: [],
     merges: [{ r1: 0, c1: 0, r2: 0, c2: 1 }],
@@ -230,7 +230,9 @@ test("Excel 97 output is a compound workbook with values, formulas and merges", 
   assert.equal(sheets[0].name, "Budget");
   assert.equal(sheets[0].cells.A2, "Alpha");
   assert.equal(sheets[0].cells.B2, "7");
-  assert.equal(sheets[0].cells.B3, "14", "the cached formula result is present");
+  assert.equal(sheets[0].cells.B3, "14", "this branch reads the cached result");
+  assert.equal(sheets[0].cells.E2, "1", "COUNTIF is present as a cached result");
+  assert.ok(W.biffFormula('=COUNTIF(B2:B3,">7")').length > 0, "COUNTIF has a BIFF function id");
   assert.deepEqual(sheets[0].merges, ["A1:B1"]);
   assert.ok(W.biffFormula("=SUM(B2:B2)*2").length > 0);
   assert.equal(W.biffFormula("=A1:unknowable("), null);
