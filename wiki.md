@@ -635,11 +635,14 @@ Unsupported objects are counted and named in the toast, never guessed.
 
 **Legacy spreadsheets are read, not converted.** `.xls` is a BIFF8 stream in a
 Compound File (`js/formats/cfb.js`); `js/formats/xls.js` keeps sheet names,
-values, cached formula results, merges, basic fonts and date formats. `.xlsb`
-is a ZIP of binary parts and `js/formats/xlsb.js` keeps sheet names, shared
-strings and the common cell records. `.dbf`, `.wk1` and `.slk` have their own
-small readers. All five share `js/formats/legacy-sheets.js`, which cuts a
-workbook to the 400 × 60 grid and creates it through `App.files.create`. The
+values, decoded formulas, merges, basic fonts and date formats. BIFF stores a
+formula as RPN tokens; refs, ranges, operators and common built-in functions
+are decoded to `=…` text, and an unknown token keeps the cached result instead
+of inventing a formula. `.xlsb` is a ZIP of binary parts and `js/formats/xlsb.js`
+keeps sheet names, shared strings and the common cell records. `.dbf`, `.wk1`
+and `.slk` have their own small readers. All five share
+`js/formats/legacy-sheets.js`, which cuts a workbook to the 10,000 × 256 grid
+and creates it through `App.files.create`. The
 import summary always names what was left behind (charts, pictures, colours,
 .xlsb styles and dates); nothing is invented to look complete.
 
@@ -668,10 +671,11 @@ against the cell's number (formula results included) or text and writes inline
 background/text colours, choosing readable text from the fill's luminance. The
 Conditional dialog applies a rule to the current selection and can clear all
 rules on the sheet. XLSX import maps a frozen pane, `cellIs` greater/less/between
-rules and `containsText` rules (with the dxf fill) onto the same shapes; a chart
-part is counted and named as unsupported in the import summary. Export writes
-merges, the rules (as `conditionalFormatting` plus a `dxfs` registry) and data
-validations, and names any chart it could not carry in the toast.
+rules and `containsText` rules (with the dxf fill) onto the same shapes. A
+worksheet drawing leads to its chart parts; bar, column, line, area and pie
+charts become editable chart objects, resolving `c:f` refs when the cache is
+missing. Export writes merges, the rules (as `conditionalFormatting` plus a
+`dxfs` registry), data validations and real chart parts with a drawing anchor.
 
 **Data validation.** `tab.validations` holds rectangles with a type: `list`
 (comma-separated values, shown as a dropdown when one cell is selected),
@@ -685,7 +689,7 @@ Rules survive save/reopen and are written as XLSX `dataValidations` (`list`,
 **Formula errors are Excel codes.** `valueIn()` returns `#DIV/0!`, `#REF!`,
 `#NAME?`, `#VALUE!` or `#NUM!` instead of one generic error; an error in a cell
 referenced by another formula propagates through ranges and arithmetic. A
-missing sheet or a reference outside the 400 × 60 grid is `#REF!`, an unknown
+missing sheet or a reference outside the 10,000 × 256 grid is `#REF!`, an unknown
 function or undefined name is `#NAME?`, and `IFERROR` catches a non-finite result.
 `js/formula.js` is DOM-free and `test/formula.test.js` has 60 table-driven cases
 covering precedence, ranges, aggregates, criteria, cross-sheet refs, named ranges
@@ -810,9 +814,10 @@ verified; the smoke test alone only checks the XML parts.
 workbook library (`openpyxl`) to see the merge range, the conditional rule and
 its dxf, and the list validation — the smoke probe only checks the XML text.
 For an independent open test, run `soffice --headless --convert-to pdf` on the
-same file. The 400 × 60 measurement is the probe's own `performance.now()`
-around `App.apps.sheets.open()` and one formula-bar commit; it is a before/after
-number for this machine, not a benchmark suite.
+same file. The grid measurement is the probe's own `performance.now()`
+around `App.apps.sheets.open()` and one formula-bar commit; only the 90-row
+window is in the DOM (5,401 cells), so it is not a whole-grid paint. It is a
+before/after number for this machine, not a benchmark suite.
 
 **Single owner of the profile** — count windows and their owning processes, not
 raw processes (a portable run has the stub + the app):
@@ -887,7 +892,9 @@ node -e "console.log(require('@electron/asar').listPackage('dist/office/win-unpa
 | The deck master overrides the theme | A master background/ink/face is a literal override; a background alone picks a readable text colour automatically. Untick its checkbox (or Reset) to follow the theme again. |
 | XLSX opens with no colours or borders | The styles registry is serialised after the sheets; if a fill/border/format is missing, check `xl/styles.xml` first and confirm the cell carries `s="n"`. Font colour is not stored (only bold/italic/underline). |
 | Email says sign-in failed | Use an app password where the provider requires one, choose STARTTLS on 587 or TLS on 465 (not `none`), and make sure the From address is one the server accepts. A server without STARTTLS on that port is refused rather than sending in clear text. |
-| A cross-sheet formula shows `#REF!` | The sheet name must exist (quotes around names with spaces: `='Q4 plan'!A1`). A renamed sheet makes the old reference `#REF!`; the formula is not rewritten on rename. A row or column outside the 400 × 60 grid is also `#REF!`. |
+| A cross-sheet formula shows `#REF!` | The sheet name must exist (quotes around names with spaces: `='Q4 plan'!A1`). A renamed sheet makes the old reference `#REF!`; the formula is not rewritten on rename. A row or column outside the 10,000 × 256 grid is also `#REF!`. |
+| The sheet scrolls past the painted rows | Only 90 rows are real DOM nodes; `windowScroll()` rebuilds the window between spacers. If a row is blank, check that the window moved and that the row's `cells` entry exists. |
+| An imported chart has no values | The chart part had no numeric cache and its `c:f` reference is outside the sheet or names an unknown sheet. Readable refs are resolved; otherwise the chart is counted in `chartsSkipped`. |
 | A formula shows `#DIV/0!` or `#VALUE!` | `#DIV/0!` means a division by zero or an empty denominator; `#VALUE!` means the expression is malformed or a function produced a non-number (for example `=1+`). `#NAME?` is an unknown function or undefined name; `#NUM!` is a non-finite result without a division. Fix the formula; the cell shows the code exactly as Excel would. |
 | A validated cell accepted a pasted value | Validation runs when the cell editor or formula bar commits, not on paste. Paste first, then edit the cell to trigger the rule; the XLSX export still carries the rule. |
 | The list dropdown is missing | Select a single cell inside the rule's rectangle. A range selection hides it; the dropdown is the small control at the cell's right edge. Rules are per sheet and survive reopen. |
@@ -908,7 +915,7 @@ node -e "console.log(require('@electron/asar').listPackage('dist/office/win-unpa
 | Photos lost its edits after closing | Projects are saved only through the desktop bridge (`window.desktop.photos`). In a plain browser run there is no store, so export first. On the desktop, look in Photos → Recent — a tab is saved under its own id after each edit; ten unpinned projects are kept, and an eleventh save asks before pruning. Pin a project to keep it. |
 | Photos Ctrl+Z rewinded a different photo | Each tab has its own history scope; if a scope is reused, undo can cross documents. Scopes come from `newTab()` and are cleared on open/close — check `App.apps.photos.scope()` matches the visible tab. |
 | A saved photo reopened without its adjustments | Fabric ignores properties it does not know. New layer state must be added to `PHOTO_PROPS` so `toObject()` writes it; otherwise only the pixels survive. |
-| The grid stops at 400 × 60 | That is `MAX_ROWS`/`MAX_COLS` in `js/sheets.js` — a guard against a spreadsheet that takes seconds to paint, not a storage limit. On the reference machine a 400 × 60 open measured 84 ms and a committed edit 31 ms (before the empty-cell paint shortcut: 103.5 ms and 41 ms), with row 400 still correct after scrolling. |
+| The grid stops at 10,000 × 256 | That is `MAX_ROWS`/`MAX_COLS` in `js/sheets.js`. Only 90 rows are in the DOM; the spacers keep the real scroll height. A 400 × 60 open measured 33 ms and a committed edit 2.6 ms, with row 400 correct after scrolling. |
 | No automatic backup appeared | They need the desktop bridge (`window.desktop.backups`), are written at most once per 20 h, and only when the profile has files. The Back up pane shows the existing ones and their size. |
 
 ## 10. Decisions on record
@@ -1003,9 +1010,9 @@ node -e "console.log(require('@electron/asar').listPackage('dist/office/win-unpa
   than per-operation inverse functions, and it cannot drift from what is stored.
 - **Backups on disk, not in localStorage** — the store is the documents; a second
   copy would compete for the same ~5 MB quota and fail exactly when it matters.
-- **A capped grid instead of an infinite one** — 400 × 60 keeps repaint instant
-  (every cell is a real DOM node) while covering real tables; raise the caps only
-  with a virtualised grid.
+- **A windowed grid instead of an infinite one** — 10,000 × 256 is the data
+  limit; only 90 rows are real DOM nodes and spacers carry the scroll height, so
+  repaint stays instant without pretending the sheet is infinite.
 
 <!-- lore:start -->
 <!-- lore:managed -->

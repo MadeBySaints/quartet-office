@@ -4,6 +4,12 @@
 
 ### Added
 
+- The Sheets grid is 10,000 × 256 with a 90-row DOM window and spacers for the
+  real scroll height. Excel charts import as live chart objects (bar, column,
+  line, area, pie) and export as real `xl/charts/chartN.xml` plus a drawing
+  anchor. BIFF `.xls` formulas are decoded from their tokens and written back
+  as `FORMULA` records for common functions; an unknown token keeps its cached
+  value instead of inventing a formula.
 - Word 97-2003 (`.doc`, `.dot`) opens through *Open file* as editable text.
   Paragraphs and field results are kept; table layout, pictures and fields are
   counted and named as dropped.

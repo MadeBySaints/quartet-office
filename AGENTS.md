@@ -3,16 +3,17 @@
 Read this first in a new session. `index.md` maps every file and every place data
 lives; `wiki.md` explains how the pieces fit together and how to verify a change.
 
-Last verified: 2026-12-11 · app version 3.1.0 · one window with Docs, Sheets,
+Last verified: 2026-12-12 · app version 3.1.0 · one window with Docs, Sheets,
 Slides and Photos tabs · a hardened shell (CSP, navigation
 guard, IPC sender check), theme switching, ribbon tabs, a startup that resumes
 the last program tab (or pins Docs), command palette and global file search, Docs find & replace (options and all-document
 results), safe links, image budgeting, table tools, `.docx` import/export, RTF/Markdown/EPUB import and Markdown export,
 Sheets fills/borders/merges/named ranges/number formats/cross-sheet formulas,
-Excel-style formula errors, a 60-case formula regression suite, measured 400 × 60
-painting, per-range data validation, snapshot undo for every write, and
-XLSX/PDF (styled XLSX import **and** export, including freeze panes, conditional
-rules, merges and validation; charts are reported as skipped), slide rich text, free-placed
+Excel-style formula errors, a 60-case formula regression suite, a 10,000 × 256
+grid with a 90-row DOM window, per-range data validation, snapshot undo for
+every write, and XLSX/PDF (styled XLSX import **and** export, including freeze
+panes, conditional rules, merges, validation and live charts; BIFF `.xls`
+formulas are decoded and written back instead of kept as cached values), slide rich text, free-placed
 images, a per-layout deck master, editable slide tables, a presenter window,
 slide and element builds, transitions, numbers, PPTX/PDF/HTML export, `.pptx`
 import with themes and group transforms, editable PDF text and picture import
@@ -145,7 +146,7 @@ themes are one token set — see `styles.css` and `wiki.md` §7.
 ## Commands
 
 ```bash
-npm test                  # node:test — 222 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
+npm test                  # node:test — 235 tests: ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formula cases, migration, path containment, packaging, format picker, layout fixtures, release docs and installer/Linux CI
 npm start                 # the app: one window with program tabs
 build.cmd                 # double-click source build: Node bootstrap, npm ci, tests, portable + installer
 build.sh                  # Linux source build: system Node 20+, npm ci, tests, AppImage
@@ -215,14 +216,14 @@ image, `=SUM(TOTAL)` resolves through a named range to 7, and a styled `.xlsx`
 carries its xf, solid fill, custom money format and date serial. Both files are
 left as `__smoke.pptx` / `__smoke.xlsx` in the scratch profile for a converter to
 open),
-`SMOKE_SHEETS {"importReport":{"freeze":true,"rules":1,"charts":1},"importRule":"rgb(255, 0, 0)","importToast":"Imported fixture.xlsx — frozen header, 1 rule, 1 chart not supported","freezeOn":true,"freezeUndo":false,"freezeRedo":true,"ruleOn":1,"ruleUndo":0,"ruleRedo":1,"widthOn":144,"widthUndo":0,"sortOn":"1","sortUndo":"3","nameOn":true,"undoCleared":true,"dropdown":true,"listRejected":true,"numberRejected":true,"validationPersisted":true,"mergeXml":true,"ruleXml":true,"validationXml":true,"exportToast":"Excel workbook exported — 1 chart was not exported.",…}`
-(a workbook with a frozen pane, one conditional rule and a chart imports with the
-freeze and rule live and the chart named as unsupported; freeze, rule, column
-width, row height, sort and a named range each undo and redo; opening another
-workbook clears the stack; a list rule shows a dropdown and rejects an unlisted
-value, a number rule rejects text, the rules survive reopen, and the export has
-the merge, `dxfs`/conditional rule and `dataValidations`. The result is left as
-`__smoke-sheets.xlsx`), and
+`SMOKE_SHEETS {"importReport":{"freeze":true,"rules":1,"charts":1,"chartsSkipped":0},"importRule":"rgb(255, 0, 0)","importToast":"Imported fixture.xlsx — frozen header, 1 rule, 1 chart",…,"exportToast":"Excel workbook exported with 1 chart","chartPart":true,"chartRel":true,…}`
+(a workbook with a frozen pane, one conditional rule and a real chart imports
+with the freeze, rule and chart live; freeze, rule, column width, row height,
+sort and a named range each undo and redo; opening another workbook clears the
+stack; a list rule shows a dropdown and rejects an unlisted value, a number rule
+rejects text, the rules survive reopen, and the export has the merge,
+`dxfs`/conditional rule, `dataValidations`, `xl/charts/chart1.xml` and its
+drawing relationship. The result is left as `__smoke-sheets.xlsx`), and
 `SMOKE_SLIDES {"titleBg":"#123456","titleScale":"1.2","contentBg":"#ffffff","savedLayout":"#123456","savedTable":"Q1","timing":true,"transition":true,"tableXml":true,"titleBgXml":true,"xmlErrors":0,"importImages":3,"importPos":{"x":12,"y":24.9},…}`
 (a title-layout background override changes only the title slide while the
 content slide keeps the deck master; the layout and a typed table cell survive
@@ -236,10 +237,9 @@ timer; Next advances the audience too, with one slide card on screen), and
 (a generated five-page PDF opens as five editable slides with text, or as five
 blank-layout image slides when the reader cannot take the text; the probe then
 calls the page-image renderer directly and checks five full-page PNGs), and
-`SMOKE_PERF {"openMs":84,"cells":24000,"typeMs":31.2,"lastRow":"Row 400","scrollTop":11521}`
-(a 400 × 60 grid opens and commits an edit under the card's 300 ms / 50 ms
-budgets and row 400 reads back after scrolling; the same probe measured
-103.5 ms / 41 ms before the empty-cell paint shortcut),
+`SMOKE_PERF {"openMs":33.2,"cells":5401,"typeMs":2.6,"lastRow":"Row 400","scrollTop":11481}`
+(a 400 × 60 grid paints only its 90-row window and commits an edit under the
+card's 300 ms / 50 ms budgets; row 400 reads back after scrolling),
 `SMOKE_DOCS {"linkSanitized":true,"linkStayed":true,"anchorStayed":true,"fileMessage":true,"openExternal":true,"imageStoredKb":43,"imageEdge":1600,"docUnder":true,"merged":true,"headerOff":true,"headerOn":true,"undoSteps":5,"docxSect":true,"docxHeader":true,"docxFooter":true,"docxLists":true,"docxImages":true,"imported":true,"importImage":true,"wholeWord":true,"matchCase":true,"allResults":5,"jumpFile":true,"jumpSelected":true}`
 (a `javascript:` link is stripped and an https link goes through the checked
 `quartet:open-external` IPC without navigating the window; a 386 KB source image
@@ -413,25 +413,34 @@ windows and error dialogs on their desktop are disruptive. Use `--smoke`.
   small `select.validation-select` to the focused cell; `paintCell` may clear it,
   and `paintSelection()` puts it back. The rule's message is used when present,
   otherwise a default naming the type.
+- **XLSX charts round-trip.** The reader follows a worksheet drawing to its
+  chart parts and turns bar/column/line/area/pie charts into editable chart
+  objects, resolving `c:f` refs when the part has no cache. Export writes
+  `xl/charts/chartN.xml`, `xl/drawings/drawingN.xml`, their rels and content
+  types; effects and unsupported chart types are skipped, not guessed.
 - **XLSX import maps only what it understands.** The reader applies a frozen
-  pane (top row/first column), `cellIs` greater/less/between and `containsText`
-  rules with their dxf fill. Charts are counted from `xl/charts/*.xml` and named
-  in the import toast; data bars, icon sets, colour scales and other rule types
-  are skipped rather than guessed. `meta.importReport` carries the counts for
-  the toast and the smoke probe.
-- **XLSX export writes rules and validation, not charts.** Merges, conditional
-  rules (with a `dxfs` registry) and `dataValidations` go into the sheet XML;
-  charts have no chart part, so the export toast says how many were not
-  exported. Styles are still serialised after the sheets because writing cells
-  fills the registry.
-- **The 400 × 60 number is measured, not assumed.** `SMOKE_PERF` times
-  `App.apps.sheets.open()` and one committed edit on this machine (103.5 ms /
-  41 ms before the empty-cell shortcut, 84 ms / 31 ms after). Keep the shortcut
-  in `paintCell` that skips DOM writes for empty, unstyled cells; it is what
-  keeps typing under the card's 50 ms budget.
-- **The grid size is data.** `book.rows`/`book.cols` are stored, capped at
-  400 × 60 (`MAX_ROWS`/`MAX_COLS`); `restructure()` remaps cell keys, styles,
-  formulas, charts and conditional rules when a row or column is inserted.
+  pane (top row/first column) and `cellIs` greater/less/between and `containsText`
+  rules with their dxf fill. Data bars, icon sets, colour scales and other rule
+  types are skipped rather than guessed. `meta.importReport` carries the counts
+  for the toast and the smoke probe.
+- **XLSX export writes styles, rules, validation and charts.** Merges,
+  conditional rules (with a `dxfs` registry) and `dataValidations` go into the
+  sheet XML; chart parts and drawing anchors follow. Styles are serialised after
+  the sheets because writing cells fills the registry.
+- **BIFF formulas are decoded from RPN.** `formulaTextAt()` in
+  `js/formats/xls.js` handles refs, areas, operators and the common built-in
+  functions; an unknown token falls back to the cached result. `biffRpn()` in
+  `js/formats/writers.js` writes the matching FORMULA records, so a `.xls`
+  round trip does not freeze the displayed number.
+- **The grid is windowed, not fully painted.** `MAX_ROWS`/`MAX_COLS` are
+  10,000 × 256. `buildGrid()` keeps row 0 first (frozen CSS), one top and one
+  bottom spacer, and only `WINDOW_ROWS` (90) rows in the DOM; `windowScroll()`
+  rebuilds that window. Keep the empty-cell shortcut in `paintCell`; it keeps
+  typing under the 50 ms budget.
+- **The grid size is data.** `book.rows`/`book.cols` are stored and capped at
+  10,000 × 256 (`MAX_ROWS`/`MAX_COLS`); every sheet reader uses the same ceiling.
+  `restructure()` remaps cell keys, styles, formulas, charts and conditional
+  rules when a row or column is inserted.
 - **Automatic backups never touch localStorage.** They are JSON files in
   `%APPDATA%\Quartet Office\backups\`, written through IPC and rotated to seven.
   The renderer's store is too small to hold a second copy of itself.

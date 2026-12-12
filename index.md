@@ -3,15 +3,16 @@
 Where everything lives. Architecture and reasoning are in `wiki.md`; rules and
 commands in `AGENTS.md`.
 
-Last verified: 2026-12-11 · v3.1.0 · one app with Docs/Sheets/Slides/Photos tabs
+Last verified: 2026-12-12 · v3.1.0 · one app with Docs/Sheets/Slides/Photos tabs
 (Windows supported; Linux x64 is a source-built AppImage), shell navigation
 guard, contained asset
 protocol, CSP and honest save-failure state, storage meter, keyboard baseline,
 CI checks (including a clean-runner installer acceptance), undo/redo, growable
 sheets, merges/formats, NSIS installer target,
 named ranges, Excel-style formula errors with a 60-case suite, per-range data
-validation, measured 400 × 60 painting, XLSX import/export with freeze panes,
-conditional rules, merges and validation (charts reported as skipped), DOCX
+validation, a 10,000 × 256 grid with a 90-row window, XLSX import/export with
+freeze panes, conditional rules, merges, validation and live charts, plus BIFF
+`.xls` formula decode, DOCX
 import and faithful DOCX/PPTX/PDF export, Docs safe links/image budget/table
 tools/find options, per-layout deck master, slide tables, presenter view,
 PPTX timing/theme import and editable PDF text/picture import with a page-image
@@ -36,7 +37,7 @@ Quartet Office/
 ├─ docs/screenshots/          Seeded live screenshots used by README.md
 ├─ docs/SIGNING.md            Windows signing options, current prices and the unsigned-release runbook
 ├─ js/                        Renderer (no build step, loaded in order by index.html)
-├─ test/*.test.js             node:test suites: 222 tests — ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formulas, migration, paths, single-app packaging, source build, format picker, layout fixtures, release docs, installer and Linux CI
+├─ test/*.test.js             node:test suites: 235 tests — ZIP, DOCX, PPTX, PDF, ODF, RTF, EPUB, legacy formats, 60 formulas, migration, paths, single-app packaging, source build, format picker, layout fixtures, release docs, installer and Linux CI
 ├─ test/fixtures/             Real sample DOCX, XLSX, PPTX, PDF, CSV, text, HTML, Markdown, ODF, RTF, EPUB and legacy Office files plus their generators
 ├─ .github/workflows/checks.yml  CI: syntax, tests, portable artifact
 ├─ .github/workflows/installers.yml  CI: the installer on a clean runner; marks the installer card
@@ -72,12 +73,12 @@ and precede any import/export.
 | `js/formats/doc.js` | `App.formats.doc` | Word 97-2003 (`.doc`, `.dot`) reader: FIB, table stream, CLX piece table, cp1252/UTF-16 pieces, paragraphs, field results; counts dropped tables, pictures and fields |
 | `js/formats/ppt.js` | `App.formats.ppt` | PowerPoint 97-2003 (`.ppt`, `.pps`) reader: record tree, Slide records and `SlideListWithText` order, title/body text atoms; counts dropped shapes and pictures |
 | `js/formats/cfb.js` | `App.formats.cfb` | Compound File Binary reader for legacy `.doc`, `.xls`, `.ppt` and `.pps`: FAT, mini stream and directory; `parse(bytes).stream(name)`; DOM-free and tested by `test/cfb.test.js` |
-| `js/formats/xls.js` | `App.formats` | BIFF8 `.xls` reader: sheet names, values, cached formula results, merges, bold/italic/underline and date formats; charts, colours and pictures are counted as left behind |
+| `js/formats/xls.js` | `App.formats` | BIFF8 `.xls` reader: sheet names, values, decoded formulas (refs, ranges, operators, common functions), merges, bold/italic/underline and date formats; an unknown formula token keeps its cache; charts, colours and pictures are counted as left behind |
 | `js/formats/xlsb.js` | `App.formats` | Excel binary `.xlsb` reader: sheet names, shared strings and the common cell records; styles, dates, charts and pictures are left behind |
 | `js/formats/dbf.js` | `App.formats` | dBase III/IV `.dbf` reader: field names become the first row; memos, indexes and formatting are skipped |
 | `js/formats/wk1.js` | `App.formats` | Lotus 1-2-3 `.wk1` reader: numbers, labels and cached formula results |
 | `js/formats/slk.js` | `App.formats` | SYLK `.slk` reader: quoted strings and cell values |
-| `js/formats/legacy-sheets.js` | `App.formats.legacySheets` | Shared 400 × 60 workbook creation for the legacy spreadsheet readers |
+| `js/formats/legacy-sheets.js` | `App.formats.legacySheets` | Shared 10,000 × 256 workbook creation for the legacy spreadsheet readers |
 | `js/formats/pdf.js` | `App.pdfEdit` | Dependency-free PDF reader: xref tables/streams, page tree, Flate content, ToUnicode/WinAnsi fonts, image XObjects, painted paths as SVG; turns pages into editable slide title/body plus placed pictures, refuses encrypted files; tested by `test/pdf.test.js` |
 | `js/importers.js` | `App.importers` | One picker and registry for non-native formats: extension → reader, bytes or ZIP entries from `quartet:format-pick`, shared XML/media/CSV helpers. Built-in readers: Word macro/template containers, Excel, PowerPoint, plain text, HTML and CSV/TSV. New readers register themselves from `js/formats/` |
 | `js/formats/markdown.js` | `App.formats.markdown` | Markdown → Docs HTML and Docs HTML → Markdown: headings, emphasis, code, lists, quotes, tables, safe links and data images; DOM-free and tested by `test/markdown.test.js` |
@@ -90,10 +91,10 @@ and precede any import/export.
 | `js/docx.js` | `App.docx` | Dependency-free WordprocessingML reader (`read`): body HTML with headings, runs, lists (direct numbering or a paragraph style), tables, pictures and safe links; counts skipped objects. Uses its own XML parser so `node:test` can load it |
 | `js/pptx.js` | `App.pptx` | PowerPoint writer (`build`): presentation, master, layout, theme, slides, text boxes, images, real `a:tbl` tables, deck transitions and `p:timing` element builds; converts SVG/WebP to PNG and returns the ZIP bytes. Reader (`read`): theme colours/fonts, master/layout backgrounds, text runs, pictures and grouped geometry from an existing `.pptx` |
 | `js/home.js` | `App.Home` | Shared file-browser grid (cards, rename, duplicate, delete, empty state) used by Docs/Sheets/Slides |
-| `js/charts.js` | `App.Charts` | SVG chart rendering (column/bar/line/pie) from a spec, `dataUrl()` for embedding |
+| `js/charts.js` | `App.Charts` | SVG chart rendering (column/bar/line/area/pie) from a spec, `dataUrl()` for embedding, plus dependency-free `fromChartXml` / `chartXml` / `drawingXml` for XLSX round trips |
 | `js/bridge.js` | `App.Bridge` | Sheet range → Doc/Slides, chart → Doc/Slides, share/open a file; always inserts in place in the current tab |
 | `js/docs.js` | `App.apps.docs` | Document editor: contenteditable title/body, ribbon commands, H1–H3, safe links, image insert with a 1600 px/650 KB fit and 3 MB document budget, table insert plus a row/column/merge/split/header/width toolbar with snapshot undo, page setup (margins, header/footer, page numbers), find & replace (match case, whole word, this/all documents, jump to hit), import (.txt/.md/.html, `.docx`, `.odt`, `.rtf` and `.epub`), export (`.docx`, `.md`, PDF, `.html`, `.txt`), print, word count, autosave |
-| `js/sheets.js` | `App.apps.sheets` | Growable grid (`rows`/`cols`, insert/delete row or column with reference shifting), merges (row/col span), fills, borders, number/date formats, named ranges, column widths and row heights, range selection, formula engine (SUM/MEDIAN/PRODUCT/POWER/… plus COUNTIF/SUMIF/AVERAGEIF and text helpers), cross-sheet refs and `$` absolutes, sort selection, freeze top row/first column, conditional formatting, per-range data validation (list/number/date/text with a dropdown and edit-time enforcement), tabs, charts per tab (column/stacked/bar/line/area/pie), CSV and XLSX import/export (import keeps bold/italic/alignment/fill/number formats, merges, widths, frozen panes and cellIs/containsText rules and reports skipped charts; export writes styles, merges, rules and data validation), PDF, snapshot undo for every write, `rangeTable()` / `listCharts()` / `chartSvg()` / `importEntries()` for the bridge and smoke, measured 400 × 60 open/edit |
+| `js/sheets.js` | `App.apps.sheets` | Growable 10,000 × 256 grid with a 90-row DOM window, insert/delete row or column with reference shifting, merges, fills, borders, number/date formats, named ranges, widths/heights, range selection, formula engine (SUM/MEDIAN/PRODUCT/POWER/… plus COUNTIF/SUMIF/AVERAGEIF and text helpers), cross-sheet refs and `$` absolutes, sort, freeze, conditional formatting, data validation, tabs, live charts per tab (column/stacked/bar/line/area/pie), CSV and XLSX import/export (styles, merges, widths, frozen panes, rules, validation, formulas and charts round-trip), PDF, snapshot undo, `rangeTable()` / `listCharts()` / `chartSvg()` / `importEntries()` for the bridge and smoke |
 | `js/slides.js` | `App.apps.slides` | Deck editor: slides, thumbnails, notes, accents, per-slide layouts, deck themes, deck master plus per-layout overrides (background/ink/title face/type scale, readable auto-ink), rich text (bold/italic/underline/size/colour/bullets), free-placed images with drag/resize, editable slide tables, slide numbers, slide and per-element builds, fade/slide transitions, presenter window, apply-layout-to-all, sorter, chart slides, editable PDF text/picture import with a page-image fallback, `.pptx` import, snapshot undo, PPTX/PDF/self-contained HTML export |
 | `js/connectors.js` | `App.Connectors` | Connectors view: BYOC Discord (bot token or channel webhook), a Slack/Microsoft Teams/generic HTTPS webhook (Adaptive Card for Teams) and an SMTP mail account with a send form; save/test/forget, server and channel pickers, message send; talks only to `window.desktop.connectors` / `.hooks` / `.mail` |
 | `js/presenter.js` | — | Presenter-window renderer: mirrors slide state, builds, notes and timer over `BroadcastChannel`, sends next/prev/end to the audience |

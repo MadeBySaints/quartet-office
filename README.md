@@ -44,9 +44,10 @@ plus RTF, Markdown and EPUB books.
 
 Build workbooks with formulas, named ranges, cross-sheet references, formats,
 borders, merged cells, frozen rows, conditional formatting and list/number
-validation. Import styled `.xlsx` files and export workbooks with styles,
-merges, rules and validation. PDF and CSV export are included; charts that a
-spreadsheet format cannot carry are reported instead of silently dropped.
+validation on a 10,000 × 256 grid. Import styled `.xlsx` files and export
+workbooks with styles, merges, rules, validation, formulas and native charts.
+`.xls` formulas are decoded rather than frozen at their cached value. PDF and
+CSV export are included.
 
 ### Slides
 
@@ -205,9 +206,11 @@ every Microsoft Office feature:
   still warn. See [docs/SIGNING.md](docs/SIGNING.md) if you ever want a
   maintainer-signed binary instead.
 - DOCX/PPTX/XLSX import is structural, not lossless. Themes, masters, effects,
-  charts, SmartArt and unsupported media may be dropped or reported.
-- XLSX export carries values, styles, merges, conditional rules and validation;
-  charts are reported as not exported.
+  SmartArt and unsupported media may be dropped or reported. XLSX charts keep
+  their type, range and title; complex formatting and effects do not.
+- XLSX export carries values, styles, merges, conditional rules, validation,
+  formulas and native charts. `.xls` formulas decode for common functions; an
+  unknown BIFF token keeps its cached result.
 - There is no real-time collaboration, cloud storage or automatic updater yet.
   Pull the latest source and rebuild to update.
 - “Office” in the product name is descriptive; Quartet Office is not affiliated
@@ -221,7 +224,7 @@ renderer and no framework.
 ```bash
 npm ci                  # install the lockfile exactly (or double-click build.cmd)
 npm start              # run the app with one window
-npm test               # node:test: ZIP/DOCX/PPTX/formula/migration/path/package tests
+npm test               # node:test: ZIP/OOXML/chart/formula/migration/path/package tests
 npm run package        # build the portable executable in dist/office/
 npm run package:linux  # build the Linux x64 AppImage in dist/linux/
 npm run installer      # build the per-user NSIS setup in dist/installers/office/
