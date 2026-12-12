@@ -77,3 +77,25 @@ test("escapes markup in slide text", async () => {
   assert.match(parts["ppt/slides/slide1.xml"], /&lt;One&gt; &amp; Two/);
   assert.doesNotMatch(parts["ppt/slides/slide1.xml"], /<One>/);
 });
+
+test("writes positioned PDF text boxes, not a title and body", async () => {
+  const bytes = await Pptx.build({
+    slides: [{
+      title: "Fallback title", body: "Fallback body", layout: "blank", images: [],
+      texts: [{
+        id: "t1", x: 10, y: 20, w: 60, h: 5,
+        html: "Quarterly Report", text: "Quarterly Report",
+        size: 3, color: "#123456", align: "left", bold: true, italic: true, font: "Helvetica"
+      }]
+    }]
+  }, { name: "PDF", accent: "#c43e1c" });
+  const xml = unzip(bytes)["ppt/slides/slide1.xml"];
+  assert.match(xml, /<a:off x="1219200" y="1371600"\/>/, "10% and 20% of the slide size");
+  assert.match(xml, /sz="1620"/, "3% of 540 pt = 16.2 pt");
+  assert.match(xml, /<a:t>Quarterly Report<\/a:t>/);
+  assert.match(xml, /<a:srgbClr val="123456"\/>/);
+  assert.match(xml, /b="1"/);
+  assert.match(xml, /i="1"/);
+  assert.doesNotMatch(xml, /Fallback title/);
+  assert.doesNotMatch(xml, /Fallback body/);
+});

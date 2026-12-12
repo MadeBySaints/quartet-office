@@ -4,8 +4,12 @@
   /* A small PDF reader. It reads the cross-reference table (or stream), walks
      the page tree, expands content streams, and turns text runs, pictures and
      painted paths into an editable slide deck. No library, no eval, no network.
-     Text goes into the slide title and body (both editable); pictures and
-     vector art become free-placed image layers. */
+     Every text line keeps its page position as an editable box; pictures and
+     vector art become free-placed image layers. The Standard security handler
+     (RC4/AES, empty or supplied password) decrypts in memory only. */
+
+  const Crypt = (root && root.App && root.App.pdfCrypt) ||
+    (typeof require === "function" ? require("./pdfcrypt.js") : null);
 
   const MAX_PAGES = 20;
   const MAX_RUNS = 6000;
@@ -265,6 +269,8 @@
     this.fontCache = new Map();
     this.streamCache = new Map();
     this.decoded = new Map();
+    this.security = null;
+    this.encryptNum = -1;
   }
 
   Doc.prototype.get = function(num){
@@ -285,7 +291,14 @@
         if(found) offset = found;
       }
       if(offset < 0) throw new Error("missing PDF object " + num);
-      const value = self.parseObject(offset);
+      let value = self.parseObject(offset);
+      if(value && typeof value === "object" && value.stream){
+        value.num = num;
+        value.gen = (entry && entry.gen) || 0;
+        value.dict = self.decryptValue(value.dict, num, value.gen);
+      } else if(self.security && num !== self.encryptNum){
+        value = self.decryptValue(value, num, (entry && entry.gen) || 0);
+      }
       self.cache[num] = value;
       return value;
     })();
@@ -371,6 +384,24 @@
     return task;
   };
 
+  /* Strings inside an indirect object are encrypted with that object's key.
+     Object-stream members are already plain because the stream itself was
+     decrypted first, so get() never sends those through here. */
+  Doc.prototype.decryptValue = function(value, num, gen){
+    if(!this.security || !value || typeof value !== "object") return value;
+    if(value.bytes) return { bytes: this.security.decryptString(value.bytes, num, gen) };
+    if(Array.isArray(value)) return value.map(item => this.decryptValue(item, num, gen));
+    if(value.ref || value.name) return value;
+    const out = value;
+    Object.keys(out).forEach(key => {
+      const item = out[key];
+      if(item && typeof item === "object" && !item.ref && !item.name){
+        out[key] = this.decryptValue(item, num, gen);
+      }
+    });
+    return out;
+  };
+
   Doc.prototype.resolve = async function(value){
     let guard = 0;
     while(value && value.ref && guard++ < 24){
@@ -408,9 +439,25 @@
       if(catalog) this.trailer.Root = catalog;
     }
     if(!this.trailer.Root) throw new Error("That file is not a readable PDF.");
-    if(await this.resolve(this.trailer.Encrypt)) throw new Error("That PDF is encrypted. Quartet cannot open protected PDFs.");
-    if(this.encrypted) throw new Error("That PDF is encrypted. Quartet cannot open protected PDFs.");
+    if(this.trailer.Encrypt){
+      await this.setupEncryption();
+    }
     return this;
+  };
+
+  Doc.prototype.setupEncryption = async function(){
+    if(!Crypt) throw new Error("That PDF needs its security module, which is missing from this build.");
+    const ref = this.trailer.Encrypt;
+    const encrypt = await this.resolve(ref);
+    const dict = encrypt && encrypt.dict ? encrypt.dict : encrypt;
+    if(!dict) throw new Error("That PDF has an unreadable security dictionary.");
+    this.encryptNum = ref && ref.ref ? ref.ref.num : -1;
+    const ids = await this.resolve(this.trailer.ID);
+    const first = Array.isArray(ids) ? ids[0] : ids;
+    const idBytes = first && first.bytes ? first.bytes : new Uint8Array(0);
+    this.security = Crypt.handler(dict, idBytes, this.options.password);
+    this.encryption = dict;
+    return this.security;
   };
 
   Doc.prototype.findCatalog = async function(){
@@ -496,7 +543,11 @@
       }
     }
     if(trailer){
-      if(trailer.Encrypt) this.encrypted = true;
+      if(trailer.Encrypt){
+        this.encrypted = true;
+        if(!this.trailer.Encrypt) this.trailer.Encrypt = trailer.Encrypt;
+      }
+      if(trailer.ID && !this.trailer.ID) this.trailer.ID = trailer.ID;
       if(trailer.Root && !this.trailer.Root) this.trailer.Root = trailer.Root;
       if(trailer.Info && !this.trailer.Info) this.trailer.Info = trailer.Info;
       if(trailer.XRefStm) await this.readXref(Number(trailer.XRefStm), depth + 1);
@@ -629,6 +680,13 @@
       let parms = await self.resolve(d.DecodeParms);
       if(parms && !Array.isArray(parms)) parms = [parms];
       let data = obj.stream;
+      const isXref = d.Type && d.Type.name === "XRef";
+      const isMetadata = d.Type && d.Type.name === "Metadata";
+      const skipMetadata = isMetadata && self.security && self.encryption &&
+        self.encryption.EncryptMetadata === false;
+      if(self.security && obj.num != null && obj.num !== self.encryptNum && !isXref && !skipMetadata){
+        data = self.security.decryptStream(data, obj.num, obj.gen || 0);
+      }
       for(let at = 0; at < filters.length; at++){
         const name = filters[at];
         const settings = (parms && parms[at]) ? await self.resolve(parms[at]) : {};
@@ -643,7 +701,8 @@
         } else if(name === "DCTDecode" || name === "JPXDecode" || name === "CCITTFaxDecode" || name === "JBIG2Decode"){
           return data;
         } else if(name === "Crypt"){
-          throw new Error("That PDF is encrypted.");
+          /* The Standard handler already replaced the bytes. A named Crypt
+             filter is left to the identity path rather than refusing the page. */
         }
       }
       return data;
@@ -744,13 +803,22 @@
       let widths = null;
       let first = 0;
       let missing = 500;
+      let bold = false, italic = false;
+      const baseName = d.BaseFont && d.BaseFont.name ? String(d.BaseFont.name) : "";
       const wmap = widthMap(d);
       if(d.Widths){
         widths = await self.resolve(d.Widths);
         first = Number(await self.resolve(d.FirstChar)) || 0;
         const descriptor = await self.resolve(d.FontDescriptor);
-        if(descriptor && descriptor.dict) missing = Number(descriptor.dict.MissingWidth) || missing;
+        if(descriptor && descriptor.dict){
+          missing = Number(descriptor.dict.MissingWidth) || missing;
+          const flags = Number(descriptor.dict.Flags) || 0;
+          bold = !!(flags & 0x40000);
+          italic = !!(flags & 0x40);
+        }
       }
+      bold = bold || /bold|black|heavy|semibold|demi/i.test(baseName);
+      italic = italic || /italic|oblique/i.test(baseName);
       const fallback = twoByte ? 1000 : 500;
       function widthOf(code){
         if(wmap.size) return wmap.has(code) ? wmap.get(code) : (Number(d.DW) || 1000);
@@ -783,7 +851,7 @@
         }
         return out;
       }
-      return { twoByte, cmap, decode, widthOf };
+      return { twoByte, cmap, decode, widthOf, bold, italic, name: baseName.replace(/^\/+/, "") };
     })();
     this.fontCache.set(key, task);
     return task;
@@ -976,6 +1044,13 @@
     return { width: outWidth, height: outHeight, rotate: turn, map };
   }
 
+  function clamp(value, low, high){ return Math.max(low, Math.min(high, value)); }
+
+  function esc(value){
+    return String(value == null ? "" : value).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
   function percentOf(space, point){
     return {
       x: Math.max(0, Math.min(100, point[0] / space.width * 100)),
@@ -1016,14 +1091,16 @@
       fontName: null, fontSize: 12, font: null,
       charSpace: 0, wordSpace: 0, leading: 0, hscale: 1, rise: 0,
       tm: [1, 0, 0, 1, 0, 0], tlm: [1, 0, 0, 1, 0, 0],
-      path: [], current: null, start: null
+      path: [], current: null, start: null,
+      clips: [], pendingClip: false
     };
   }
 
   function cloneState(state){
     return Object.assign({}, state, {
       ctm: state.ctm.slice(), tm: state.tm.slice(), tlm: state.tlm.slice(),
-      path: [], current: null, start: null
+      path: [], current: null, start: null,
+      clips: (state.clips || []).slice(), pendingClip: false
     });
   }
 
@@ -1033,7 +1110,8 @@
       lineWidth: state.lineWidth, fontName: state.fontName, fontSize: state.fontSize,
       font: state.font, charSpace: state.charSpace, wordSpace: state.wordSpace,
       leading: state.leading, hscale: state.hscale, rise: state.rise,
-      tm: state.tm.slice(), tlm: state.tlm.slice()
+      tm: state.tm.slice(), tlm: state.tlm.slice(),
+      clips: (state.clips || []).slice(), pendingClip: state.pendingClip
     });
   }
 
@@ -1094,7 +1172,9 @@
       if(content.trim()){
         out.runs.push({
           text: content, x: point[0], y: point[1],
-          size: Math.abs(state.fontSize * scale), width: Math.abs(width * scale)
+          size: Math.abs(state.fontSize * scale), width: Math.abs(width * scale),
+          color: state.fill, bold: !!font.bold, italic: !!font.italic, font: font.name || "",
+          clips: (state.clips || []).slice()
         });
       }
       state.tm = multiply([1, 0, 0, 1, width, 0], state.tm);
@@ -1246,15 +1326,28 @@
         state.current = state.start;
         return;
       }
+      if(op === "W" || op === "W*"){
+        state.pendingClip = true;
+        state.pendingEvenOdd = op === "W*";
+        return;
+      }
       if(op === "S" || op === "s" || op === "f" || op === "F" || op === "f*" ||
          op === "B" || op === "B*" || op === "b" || op === "b*"){
         if(op === "s" || op === "b" || op === "b*") state.path.push(["Z"]);
+        if(state.pendingClip && state.path.length){
+          state.clips = (state.clips || []).concat([{ path: state.path.slice(), evenodd: !!state.pendingEvenOdd }]);
+        }
+        state.pendingClip = false;
         paintPath(out, state, op);
         state.path = [];
         state.current = state.start = null;
         return;
       }
       if(op === "n"){
+        if(state.pendingClip && state.path.length){
+          state.clips = (state.clips || []).concat([{ path: state.path.slice(), evenodd: !!state.pendingEvenOdd }]);
+        }
+        state.pendingClip = false;
         state.path = [];
         state.current = state.start = null;
         return;
@@ -1269,7 +1362,8 @@
         if(subtype === "Image"){
           try {
             const info = await imageInfo(doc, obj);
-            if(info) out.images.push({ info, ctm: state.ctm.slice(), rotate: space.rotate });
+            if(info) out.images.push({ info, ctm: state.ctm.slice(), rotate: space.rotate,
+              clips: (state.clips || []).slice() });
           } catch(e){ /* skip a picture we cannot decode */ }
           return;
         }
@@ -1378,24 +1472,77 @@
     out.paths.push({
       d, fill: fill ? state.fill : null, stroke: stroke ? state.stroke : null,
       width: Math.max(0.2, state.lineWidth * zoom),
-      box: [minX, minY, maxX, maxY]
+      box: [minX, minY, maxX, maxY],
+      clips: (state.clips || []).slice()
     });
   }
 
+  /* A text run outside its clipping path is not painted in the PDF either.
+     Keep the test in page space: clip paths and run points are both stored
+     after the CTM is applied. Curves are approximated by their end points; a
+     rectangle or polygon clip, which is what a page almost always uses, is
+     exact. */
+  function insideClip(clip, x, y){
+    const points = [];
+    let start = null;
+    for(const part of (clip && clip.path) || []){
+      const command = part[0];
+      if(command === "M" || command === "L"){
+        points.push([part[1], part[2]]);
+        if(command === "M") start = [part[1], part[2]];
+      } else if(command === "C"){
+        points.push([part[part.length - 2], part[part.length - 1]]);
+      } else if(command === "Z" && start){
+        points.push(start);
+      }
+    }
+    if(points.length < 3) return true;
+    let inside = false;
+    for(let i = 0, j = points.length - 1; i < points.length; j = i++){
+      const xi = points[i][0], yi = points[i][1];
+      const xj = points[j][0], yj = points[j][1];
+      if(((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-9) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+
+  function insideClips(clips, x, y){
+    return (clips || []).every(clip => insideClip(clip, x, y));
+  }
+
   function lineOf(runs, space){
+    runs = (runs || []).filter(run => insideClips(run.clips, run.x, run.y + run.size * 0.35));
     if(!runs.length) return null;
     const sorted = runs.slice().sort((a, b) => a.x - b.x);
     let text = "";
     let end = null;
     let size = 0;
+    let left = Infinity, right = -Infinity;
+    let colour = "#000000";
+    let bold = false, italic = false, font = "";
     for(const run of sorted){
       if(end != null && run.x - end > Math.max(2, run.size * 0.22)) text += " ";
       text += run.text;
       end = run.x + Math.max(0, run.width);
       size = Math.max(size, run.size);
+      left = Math.min(left, run.x);
+      right = Math.max(right, run.x + Math.max(0, run.width));
+      if(run.color) colour = run.color;
+      bold = bold || !!run.bold;
+      italic = italic || !!run.italic;
+      if(!font && run.font) font = run.font;
     }
-    const point = percentOf(space, [sorted[0].x, sorted[0].y]);
-    return { text: text.replace(/\s+/g, " ").trim(), x: point.x, y: point.y, size: Math.round(size * 10) / 10 };
+    const point = percentOf(space, space.map(left, sorted[0].y));
+    const endPoint = percentOf(space, space.map(right, sorted[0].y));
+    return {
+      text: text.replace(/\s+/g, " ").trim(), x: point.x, y: point.y,
+      x2: Math.max(point.x + 0.5, endPoint.x), size: Math.round(size * 10) / 10,
+      color: colour, bold, italic, font,
+      runs: sorted.map(run => ({
+        text: run.text, x: run.x, y: run.y, width: run.width, size: run.size,
+        color: run.color, bold: !!run.bold, italic: !!run.italic, font: run.font || ""
+      }))
+    };
   }
 
   function buildLines(runs, space){
@@ -1421,6 +1568,196 @@
       .sort((a, b) => a.y - b.y || a.x - b.x);
   }
 
+  /* ------------------------------------------------- annotations */
+
+  function pdfString(value){
+    if(value == null) return "";
+    if(value.name) return String(value.name);
+    if(typeof value === "number" || typeof value === "boolean") return String(value);
+    if(typeof value === "string") return value;
+    if(!value.bytes) return "";
+    const bytes = bytesOf(value.bytes);
+    if(bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF){
+      let out = "";
+      for(let at = 2; at + 1 < bytes.length; at += 2) out += String.fromCharCode((bytes[at] << 8) | bytes[at + 1]);
+      return out;
+    }
+    try { return new TextDecoder("windows-1252").decode(bytes); }
+    catch(e){ return latin1(bytes); }
+  }
+
+  function rectBox(rect, space){
+    if(!Array.isArray(rect) || rect.length < 4) return null;
+    const values = rect.slice(0, 4).map(Number);
+    if(values.some(value => !isFinite(value))) return null;
+    const corners = [
+      space.map(values[0], values[1]), space.map(values[2], values[1]),
+      space.map(values[2], values[3]), space.map(values[0], values[3])
+    ];
+    const xs = corners.map(point => point[0]);
+    const ys = corners.map(point => point[1]);
+    const left = Math.max(0, Math.min.apply(null, xs));
+    const right = Math.min(space.width, Math.max.apply(null, xs));
+    const top = Math.max(0, Math.min.apply(null, ys));
+    const bottom = Math.min(space.height, Math.max.apply(null, ys));
+    if(right - left < 1 || bottom - top < 1) return null;
+    return {
+      x: left / space.width * 100,
+      y: (space.height - bottom) / space.height * 100,
+      w: (right - left) / space.width * 100,
+      h: (bottom - top) / space.height * 100
+    };
+  }
+
+  async function fieldOf(doc, annot){
+    let node = annot;
+    let name = "", value = "", type = "";
+    for(let depth = 0; node && depth < 8; depth++){
+      if(!name && node.T != null) name = pdfString(await doc.resolve(node.T));
+      if(!type && node.FT && node.FT.name) type = node.FT.name;
+      if(value === "" && node.V != null) value = pdfString(await doc.resolve(node.V));
+      node = node.Parent ? await doc.resolve(node.Parent) : null;
+    }
+    if(type === "Btn"){
+      if(value === "Off") value = "";
+      else if(value) value = "\u2612";
+    }
+    return { name: name.slice(0, 120), value: value.slice(0, 500), type };
+  }
+
+  async function readAnnotations(doc, page, space){
+    const out = [];
+    let dropped = 0, forms = 0, links = 0;
+    let list = [];
+    try { list = await doc.resolve(page.dict.Annots) || []; } catch(e){ list = []; }
+    if(!Array.isArray(list)) list = [list];
+    for(const ref of list){
+      let annot = null;
+      try { annot = await doc.resolve(ref); } catch(e){ dropped++; continue; }
+      const d = annot && annot.dict ? annot.dict : annot;
+      if(!d || !d.Subtype) { dropped++; continue; }
+      const subtype = d.Subtype.name || "";
+      let box = null;
+      try { box = rectBox(await doc.resolve(d.Rect), space); } catch(e){ box = null; }
+      if(subtype === "Widget"){
+        forms++;
+        let field = { name: "", value: "", type: "" };
+        try { field = await fieldOf(doc, d); } catch(e){}
+        const text = field.value || field.name;
+        if(text && box){
+          out.push({ kind: "form", text: text, name: field.name, box });
+        } else dropped++;
+        continue;
+      }
+      if(subtype === "Link"){
+        links++;
+        let uri = "";
+        try {
+          const action = await doc.resolve(d.A);
+          if(action && action.URI){ uri = pdfString(await doc.resolve(action.URI)); }
+        } catch(e){}
+        if(uri && !/^(https?:|mailto:)/i.test(uri)) uri = "";
+        if(box && uri){
+          out.push({ kind: "link", text: uri, href: uri, box });
+        } else if(box){
+          out.push({ kind: "link", text: "Link", href: "", box });
+        } else dropped++;
+        continue;
+      }
+      if(subtype === "Text" || subtype === "FreeText" || subtype === "Note" || subtype === "Stamp"){
+        let text = "";
+        try { text = pdfString(await doc.resolve(d.Contents)); } catch(e){}
+        if(!text) try { text = pdfString(await doc.resolve(d.T)); } catch(e){}
+        if(text && box) out.push({ kind: "note", text: text.slice(0, 2000), box });
+        else dropped++;
+        continue;
+      }
+      dropped++;
+    }
+    return { annotations: out, dropped, forms, links };
+  }
+
+  /* Every text line becomes one box at its page position. The title and body
+     stay on the slide as a readable fallback, but the boxes are what the
+     editor paints, so the page is not poured into one text frame. */
+  /* A table row is often one baseline with wide gaps between columns. Split
+     those runs into separate boxes so each column keeps its own x position;
+     the title/body fallback still gets the joined line from lines[]. */
+  function lineSegments(line){
+    const runs = Array.isArray(line.runs) && line.runs.length ? line.runs : [];
+    const out = [];
+    let current = null;
+    runs.forEach(run => {
+      if(current && run.x - current.end > Math.max(2, Math.max(current.size, run.size) * 0.8)){
+        out.push(current);
+        current = null;
+      }
+      if(!current) current = { runs: [], text: "", x1: Infinity, x2: -Infinity, end: -Infinity, size: 0 };
+      if(current.text && run.x - current.end > Math.max(1, run.size * 0.22)) current.text += " ";
+      current.text += run.text;
+      current.x1 = Math.min(current.x1, run.x);
+      current.x2 = Math.max(current.x2, run.x + Math.max(0, run.width));
+      current.end = current.x2;
+      current.size = Math.max(current.size, run.size);
+      current.runs.push(run);
+    });
+    if(current) out.push(current);
+    return out;
+  }
+
+  function pageBoxes(lines, space, map, annotations){
+    const out = [];
+    lines.forEach((line, index) => {
+      if(!line.text || out.length >= 320) return;
+      const segments = lineSegments(line);
+      segments.forEach((segment, part) => {
+        if(out.length >= 320) return;
+        const first = segment.runs[0] || {};
+        const start = percentOf(space, space.map(segment.x1, first.y || 0));
+        const end = percentOf(space, space.map(segment.x2, first.y || 0));
+        const pageSize = segment.size / space.height * 100;
+        const size = pageSize * map.h / 100;
+        const x = map.x + start.x * map.w / 100;
+        const span = Math.max(1, (end.x - start.x) * map.w / 100 + 0.5);
+        const y = map.y + (start.y - pageSize * 0.82) * map.h / 100;
+        const h = Math.max(1.4, size * 1.3);
+        const text = segment.text.replace(/\s+/g, " ").trim();
+        if(!text) return;
+        out.push({
+          id: "t" + (index + 1) + (segments.length > 1 ? "-" + (part + 1) : ""),
+          x: clamp(x, 0, 99), y: clamp(y, 0, 99),
+          w: clamp(span, 1, 100 - clamp(x, 0, 99)), h: clamp(h, 1, 100 - clamp(y, 0, 99)),
+          html: esc(text), text: text, size: Math.round(size * 100) / 100,
+          color: first.color || line.color || "#000000", align: "left",
+          bold: segment.runs.some(run => run.bold), italic: segment.runs.some(run => run.italic),
+          font: String(first.font || line.font || "").slice(0, 40), kind: "text"
+        });
+      });
+    });
+    (annotations || []).forEach((item, index) => {
+      if(out.length >= 380) return;
+      const box = item.box;
+      if(!box) return;
+      const x = map.x + box.x * map.w / 100;
+      const y = map.y + box.y * map.h / 100;
+      const minW = item.kind === "note" ? 24 : 6;
+      const minH = item.kind === "note" ? 6 : 1.8;
+      const w = Math.max(minW, box.w * map.w / 100);
+      const h = Math.max(minH, box.h * map.h / 100);
+      out.push({
+        id: "a" + (index + 1), x: clamp(x, 0, 99), y: clamp(y, 0, 99),
+        w: clamp(w, minW, 100 - clamp(x, 0, 99)), h: clamp(h, minH, 100 - clamp(y, 0, 99)),
+        html: item.href
+          ? '<a href="' + esc(item.href) + '">' + esc(item.text) + "</a>"
+          : esc(item.text),
+        text: item.text, size: 1.5, color: item.kind === "note" ? "#6b4f00" : "#1a1a1a",
+        align: "left", bold: false, italic: item.kind === "note", font: "",
+        kind: item.kind, href: item.href || ""
+      });
+    });
+    return out;
+  }
+
   function vectorSvg(doc, paths, space, options){
     if(!paths.length) return null;
     const kept = [];
@@ -1442,31 +1779,59 @@
       kept.push(path);
     }
     if(!kept.length) return null;
+    const clipIds = new Map();
+    const clipDefs = [];
+    function segmentsOf(d){
+      const tokens = String(d || "").match(/[MLCZ]|-?\d+(?:\.\d+)?/g) || [];
+      const out = [];
+      let at = 0;
+      while(at < tokens.length){
+        const command = tokens[at++];
+        if(command === "Z"){ out.push(["Z"]); continue; }
+        const count = command === "C" ? 6 : 2;
+        const part = [command];
+        for(let n = 0; n < count && at < tokens.length; n++) part.push(Number(tokens[at++]));
+        out.push(part);
+      }
+      return out;
+    }
+    function pathOf(segments){
+      return segments.map(part => {
+        if(part[0] === "Z") return "Z";
+        const values = [];
+        for(let at = 1; at + 1 < part.length; at += 2){
+          const point = space.map(Number(part[at]), Number(part[at + 1]));
+          values.push(point[0].toFixed(2), point[1].toFixed(2));
+        }
+        return part[0] + values.join(" ");
+      }).join(" ");
+    }
+    function clipId(clip){
+      const key = clip.path.map(part => part.join(",")).join(";") + (clip.evenodd ? "e" : "");
+      if(clipIds.has(key)) return clipIds.get(key);
+      const id = "clip" + (clipIds.size + 1);
+      clipIds.set(key, id);
+      clipDefs.push('<clipPath id="' + id + '" clipPathUnits="userSpaceOnUse">' +
+        '<path d="' + pathOf(clip.path) + '" clip-rule="' + (clip.evenodd ? "evenodd" : "nonzero") + '"/></clipPath>');
+      return id;
+    }
     let body = "";
     kept.forEach(path => {
-      const nums = path.d.match(/-?\d+(\.\d+)?/g) || [];
-      let command = "";
-      let number = 0;
-      for(let at = 0; at < path.d.length; at++){
-        const ch = path.d[at];
-        if(ch === "M" || ch === "L" || ch === "C" || ch === "Z"){
-          command += ch;
-          if(ch === "Z") continue;
-          const count = ch === "C" ? 6 : 2;
-          for(let n = 0; n < count && number + 1 < nums.length; n += 2){
-            const point = space.map(Number(nums[number]), Number(nums[number + 1]));
-            command += point[0].toFixed(2) + " " + point[1].toFixed(2) + (n + 2 < count ? "," : "");
-            number += 2;
-          }
-        }
-      }
-      body += '<path d="' + command + '"' +
+      const command = pathOf(segmentsOf(path.d));
+      let open = "";
+      let close = "";
+      (path.clips || []).forEach(clip => {
+        open += '<g clip-path="url(#' + clipId(clip) + ')">';
+        close = "</g>" + close;
+      });
+      body += open + '<path d="' + command + '"' +
         (path.fill ? ' fill="' + path.fill + '"' : ' fill="none"') +
         (path.stroke ? ' stroke="' + path.stroke + '" stroke-width="' + path.width.toFixed(2) + '"' : "") +
-        '/>';
+        '/>' + close;
     });
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + space.width + " " + space.height +
-      '" width="' + space.width + '" height="' + space.height + '">' + body + "</svg>";
+      '" width="' + space.width + '" height="' + space.height + '">' +
+      (clipDefs.length ? "<defs>" + clipDefs.join("") + "</defs>" : "") + body + "</svg>";
     return "data:image/svg+xml;base64," + base64(utf8Bytes(svg));
   }
 
@@ -1533,7 +1898,23 @@
       });
     }
     const svg = vectorSvg(doc, out.paths, space, doc.options);
-    return { space, lines, images, svg, paths: out.paths.length };
+    const annotationInfo = await readAnnotations(doc, page, space);
+    const map = fitPage(space.width, space.height);
+    const texts = pageBoxes(lines, space, map, annotationInfo.annotations);
+    /* A full-page fill is skipped from the vector layer so it does not cover
+       the editable text. Keep its colour as the page background instead. */
+    let background = "";
+    const pageArea = space.width * space.height;
+    for(const path of out.paths){
+      if(!path.fill || !path.box) continue;
+      const area = Math.max(0, path.box[2] - path.box[0]) * Math.max(0, path.box[3] - path.box[1]);
+      if(area >= pageArea * 0.96){ background = path.fill; break; }
+    }
+    return {
+      space, lines, images, svg, paths: out.paths.length, texts, background,
+      annotations: annotationInfo.annotations, annotationDropped: annotationInfo.dropped,
+      forms: annotationInfo.forms, links: annotationInfo.links
+    };
   }
 
   function deckFrom(result, name){
@@ -1571,14 +1952,19 @@
         title: title.slice(0, 500),
         body: body.slice(0, MAX_TEXT),
         titleHtml: "", bodyHtml: "", notes: "",
-        img: "", images: images.slice(0, 40),
+        img: "", images: images.slice(0, 40), texts: page.texts || [],
         layout: body ? "content" : title ? "title" : "blank",
         tables: [], builds: {}
       };
     });
+    const pageBg = result.pages.map(page => page.background).filter(Boolean)[0] || "#ffffff";
+    const rgb = /^#([0-9a-f]{6})$/i.exec(pageBg);
+    const dark = rgb ? (parseInt(rgb[1].slice(0, 2), 16) * 0.299 +
+      parseInt(rgb[1].slice(2, 4), 16) * 0.587 +
+      parseInt(rgb[1].slice(4, 6), 16) * 0.114) < 140 : false;
     return {
       accent: "#f2c35b", theme: "crown", index: 0, transition: "none", numbers: false,
-      master: { bg: "#ffffff", ink: "#1a1526", font: "", title: 100, body: 100 },
+      master: { bg: pageBg, ink: dark ? "#f7f4ff" : "#1a1526", font: "", title: 100, body: 100 },
       layouts: {}, slides
     };
   }
@@ -1598,7 +1984,11 @@
       pageCount: pages.length,
       textBlocks: kept.reduce((sum, page) => sum + page.lines.length, 0),
       pictures: kept.reduce((sum, page) => sum + page.images.length, 0),
-      shapes: kept.reduce((sum, page) => sum + page.paths, 0)
+      shapes: kept.reduce((sum, page) => sum + page.paths, 0),
+      annotations: kept.reduce((sum, page) => sum + (page.annotations ? page.annotations.length : 0), 0),
+      forms: kept.reduce((sum, page) => sum + (page.forms || 0), 0),
+      links: kept.reduce((sum, page) => sum + (page.links || 0), 0),
+      annotationDropped: kept.reduce((sum, page) => sum + (page.annotationDropped || 0), 0)
     };
   }
 
@@ -1617,15 +2007,68 @@
     if(result.textBlocks) bits.push(result.textBlocks + (result.textBlocks === 1 ? " text block" : " text blocks"));
     if(result.pictures) bits.push(result.pictures + (result.pictures === 1 ? " picture" : " pictures"));
     if(result.shapes) bits.push(result.shapes + (result.shapes === 1 ? " shape layer" : " shapes"));
+    if(result.forms) bits.push(result.forms + (result.forms === 1 ? " form field" : " form fields"));
+    if(result.annotations) bits.push(result.annotations + (result.annotations === 1 ? " annotation" : " annotations"));
     A.toast("Imported " + result.pages.length + (result.pages.length === 1 ? " PDF page" : " PDF pages") +
       (bits.length ? " — " + bits.join(", ") : "") +
+      (result.annotationDropped ? " · " + result.annotationDropped + " other annotation" +
+        (result.annotationDropped === 1 ? "" : "s") + " skipped" : "") +
       (result.pageCount > result.pages.length ? " (first " + result.pages.length + " of " + result.pageCount + ")" : ""));
     return meta;
   }
 
-  async function importBytes(bytes, name){
-    const result = await read(bytes);
-    return openDeck(result, name);
+  function askPassword(name){
+    const A = app();
+    return new Promise(resolve => {
+      const field = document.createElement("div");
+      field.className = "field";
+      const label = document.createElement("label");
+      label.textContent = "Password for " + String(name || "this PDF");
+      const input = document.createElement("input");
+      input.type = "password";
+      input.autocomplete = "off";
+      field.append(label, input);
+      input.addEventListener("keydown", e => {
+        if(e.key === "Enter"){
+          e.preventDefault();
+          const ok = document.querySelector(".modal-foot .tb.primary");
+          if(ok) ok.click();
+        }
+      });
+      A.ui.modal({
+        title: "This PDF is protected",
+        body: field,
+        actions: [
+          { label: "Cancel" },
+          { label: "Open", primary: true, getValue: () => input.value || null }
+        ]
+      }).then(value => resolve(value == null ? null : String(value)));
+      setTimeout(() => input.focus(), 60);
+    });
+  }
+
+  async function readWithPassword(bytes, name, first){
+    let password = first == null ? null : String(first);
+    for(let attempt = 0; attempt < 3; attempt++){
+      try {
+        const result = await read(bytes, password == null ? undefined : { password });
+        return { result };
+      } catch(error){
+        if(!error || error.code !== "PDF_PASSWORD") throw error;
+        const next = await askPassword(name);
+        if(next == null) return { canceled: true };
+        password = next;
+      }
+    }
+    const error = new Error("That password did not open the PDF.");
+    error.code = "PDF_PASSWORD";
+    throw error;
+  }
+
+  async function importBytes(bytes, name, password){
+    const opened = await readWithPassword(bytes, name, password);
+    if(opened.canceled) return null;
+    return openDeck(opened.result, name);
   }
 
   async function pickAndImport(){
@@ -1642,16 +2085,19 @@
       return { ok: true };
     }
     try {
-      const result = await read(picked.bytes);
-      const hasContent = result.pages.some(page => page.lines.length || page.images.length || page.svg);
+      const opened = await readWithPassword(picked.bytes, picked.name);
+      if(opened.canceled) return { ok: true, canceled: true };
+      const result = opened.result;
+      const hasContent = result.pages.some(page =>
+        (page.texts && page.texts.length) || page.lines.length || page.images.length || page.svg);
       if(!hasContent) return { ok: false, fallback: true, error: "That PDF has no editable page content." };
       const meta = openDeck(result, picked.name);
       return { ok: true, meta };
     } catch(error){
       const message = error && error.message ? error.message : "That PDF could not be read.";
-      if(/encrypted/i.test(message)){
+      if(error && error.code === "PDF_PASSWORD"){
         A.toast(message);
-        return { ok: true };
+        return { ok: true, canceled: true };
       }
       A.toast("The PDF text could not be read. Falling back to page images.");
       return { ok: false, fallback: true, error: message };

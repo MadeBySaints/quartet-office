@@ -42,6 +42,7 @@ test("turns the page into a deck with an editable title and body", async () => {
   assert.equal(deck.slides[0].title, "Quarterly Report");
   assert.match(deck.slides[0].body, /Revenue 7/);
   assert.match(deck.slides[0].body, /Alpha 3/);
+  assert.equal(deck.slides[0].texts.length, 3, "the page also carries positioned boxes");
   assert.equal(deck.slides[0].layout, "content");
   assert.equal(deck.slides[0].images.length, 1, "the painted path becomes one image layer");
   assert.match(deck.slides[0].images[0].src, /^data:image\/svg\+xml;base64,/);
@@ -60,8 +61,130 @@ test("reads objects stored inside an object stream", async () => {
   assert.deepEqual(result.pages[0].lines.map(line => line.text), ["Object stream"]);
 });
 
-test("refuses an encrypted PDF", async () => {
-  await assert.rejects(() => Pdf.read(encryptedPage(), options), /encrypted/i);
+test("keeps one positioned editable box per PDF text line", async () => {
+  const result = await Pdf.read(textPage(CONTENT), options);
+  const page = result.pages[0];
+  assert.equal(page.texts.length, 3, "each line keeps its own box");
+  assert.equal(page.texts[0].text, "Quarterly Report");
+  assert.ok(page.texts[0].x > 30 && page.texts[0].x < 36, "the title starts where the PDF puts it");
+  assert.ok(page.texts[0].y < 8, "the title sits near the top of the page");
+  assert.ok(page.texts[0].size > 2.8 && page.texts[0].size < 3.3,
+    "24 pt on a 792 pt page becomes 3.03% of the slide height");
+  assert.ok(page.texts[0].w > 10, "the box is wide enough for the line");
+  assert.equal(page.texts[0].color, "#000000");
+  const deck = Pdf.deckFrom(result, "Positioned");
+  assert.equal(deck.slides[0].texts.length, 3);
+  assert.equal(deck.slides[0].texts[2].text, "Alpha 3");
+  assert.ok(deck.slides[0].texts[2].y > deck.slides[0].texts[1].y, "lines keep their order");
+  assert.equal(deck.slides[0].layout, "content");
+});
+
+test("imports form fields, notes and links as positioned boxes", async () => {
+  const annots = [
+    "<< /Type /Annot /Subtype /Text /Rect [72 400 96 424] /Contents (Remember this) >>",
+    "<< /Type /Annot /Subtype /Link /Rect [72 360 200 380] /A << /S /URI /URI (https://example.com) >> >>",
+    "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /V (Ada) /Rect [72 320 250 340] >>",
+    "<< /Type /Annot /Subtype /Square /Rect [72 280 100 300] >>"
+  ];
+  const result = await Pdf.read(textPage(CONTENT, { annots }), options);
+  const page = result.pages[0];
+  assert.equal(page.annotations.length, 3);
+  assert.equal(page.forms, 1);
+  assert.equal(page.links, 1);
+  assert.equal(page.annotationDropped, 1, "an unsupported annotation is counted, not invented");
+  assert.deepEqual(page.annotations.map(item => item.kind), ["note", "link", "form"]);
+  assert.equal(page.annotations[1].href, "https://example.com");
+  assert.equal(page.annotations[2].text, "Ada");
+  const deck = Pdf.deckFrom(result, "Annotated");
+  assert.equal(deck.slides[0].texts.filter(box => box.kind === "note").length, 1);
+  assert.equal(deck.slides[0].texts.filter(box => box.kind === "form").length, 1);
+  assert.match(deck.slides[0].texts.filter(box => box.kind === "link")[0].html, /https:\/\/example\.com/);
+});
+
+test("applies a clipping path to painted vectors", async () => {
+  const content = [
+    "0.2 0.4 0.8 rg",
+    "q 72 500 100 40 re W n 72 480 120 100 re f Q",
+    "0.9 0.1 0.1 rg 300 500 80 60 re f"
+  ].join("\n");
+  const result = await Pdf.read(textPage(content), options);
+  const svg = Buffer.from(result.pages[0].svg.split(",")[1], "base64").toString("utf8");
+  assert.match(svg, /<clipPath id="clip\d+"[^>]*>/);
+  assert.match(svg, /clip-path="url\(#clip\d+\)"/);
+  const paths = (svg.match(/<path /g) || []).length;
+  assert.ok(paths >= 3, "the clip path and both painted rectangles are present");
+});
+
+test("drops text that sits outside its clipping path", async () => {
+  const content = [
+    "q 72 700 150 40 re W n",
+    "BT /F1 12 Tf 80 715 Td (Inside clip) Tj ET",
+    "BT /F1 12 Tf 80 650 Td (Outside clip) Tj ET",
+    "Q"
+  ].join("\n");
+  const result = await Pdf.read(textPage(content), options);
+  assert.deepEqual(result.pages[0].lines.map(line => line.text), ["Inside clip"]);
+  assert.deepEqual(result.pages[0].texts.map(box => box.text), ["Inside clip"]);
+});
+
+test("opens an encrypted PDF with an empty user password", async () => {
+  for(const aes of [false, true]){
+    const result = await Pdf.read(encryptedPage({ aes }), options);
+    assert.deepEqual(result.pages[0].lines.map(line => line.text), ["Secret"],
+      aes ? "AES-128 decrypts" : "RC4-40 decrypts");
+  }
+});
+
+test("asks for a user password and decrypts with it", async () => {
+  const bytes = encryptedPage({ password: "open sesame" });
+  await assert.rejects(() => Pdf.read(bytes, options),
+    error => error.code === "PDF_PASSWORD");
+  const result = await Pdf.read(bytes, Object.assign({}, options, { password: "open sesame" }));
+  assert.deepEqual(result.pages[0].lines.map(line => line.text), ["Secret"]);
+
+  const aes = encryptedPage({ password: "open sesame", aes: true });
+  await assert.rejects(() => Pdf.read(aes, options),
+    error => error.code === "PDF_PASSWORD");
+  const opened = await Pdf.read(aes, Object.assign({}, options, { password: "open sesame" }));
+  assert.deepEqual(opened.pages[0].lines.map(line => line.text), ["Secret"]);
+});
+
+test("opens an encrypted PDF with its owner password", async () => {
+  for(const aes of [false, true]){
+    const bytes = encryptedPage({ password: "open sesame", owner: "owner", aes });
+    const opened = await Pdf.read(bytes, Object.assign({}, options, { password: "owner" }));
+    assert.deepEqual(opened.pages[0].lines.map(line => line.text), ["Secret"],
+      aes ? "owner path with AES-128" : "owner path with RC4-40");
+  }
+});
+
+/* encrypted-aes256.pdf and encrypted-aes256-empty.pdf were written once by
+   pypdf's AES-256 writer from real.pdf. pypdf is not a project dependency; the
+   bytes are committed so the R6 path stays covered offline. */
+test("opens the committed AES-256 fixtures", async () => {
+  const protectedBytes = new Uint8Array(fs.readFileSync(path.join(__dirname, "fixtures", "encrypted-aes256.pdf")));
+  await assert.rejects(() => Pdf.read(protectedBytes, options),
+    error => error.code === "PDF_PASSWORD");
+  const opened = await Pdf.read(protectedBytes, Object.assign({}, options, { password: "open sesame" }));
+  assert.equal(opened.pageCount, 1);
+  assert.ok(opened.pages[0].texts.length >= 5, "positioned text survives R6 decryption");
+
+  const emptyBytes = new Uint8Array(fs.readFileSync(path.join(__dirname, "fixtures", "encrypted-aes256-empty.pdf")));
+  const empty = await Pdf.read(emptyBytes, options);
+  assert.equal(empty.pages[0].texts[0].text, "Quarterly Report");
+});
+
+test("keeps a full-page fill as the page background", async () => {
+  const content = [
+    "0.1 0.1 0.1 rg 0 0 612 792 re f",
+    "BT /F1 24 Tf 1 1 1 rg 72 720 Td (Dark page) Tj ET"
+  ].join("\n");
+  const result = await Pdf.read(textPage(content), options);
+  assert.equal(result.pages[0].background, "#1a1a1a");
+  assert.equal(result.pages[0].texts[0].color, "#ffffff");
+  const deck = Pdf.deckFrom(result, "Dark");
+  assert.equal(deck.master.bg, "#1a1a1a");
+  assert.equal(deck.master.ink, "#f7f4ff");
 });
 
 test("keeps a JPEG picture and its placement", async () => {
