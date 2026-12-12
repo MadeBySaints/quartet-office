@@ -1,6 +1,7 @@
 (function(){
   "use strict";
   const { $, $$, store, files, toast, flash, download, escapeHtml, ui, relTime } = App;
+  const Vba = App.formats && App.formats.vba;
 
   const ACCENTS = ["#c43e1c", "#2b579a", "#217346", "#5b5fc7", "#7b2d8e", "#1f2937"];
 
@@ -28,6 +29,7 @@
   const sorter = $("#sorter");
 
   let fileId = null;
+  let vba = null;
   let deck = null;
   let index = 0;
   let selectedImage = null;
@@ -194,6 +196,7 @@
     const ok = files.save(fileId, {
       accent: deck.accent, theme: deck.theme, master: deck.master, layouts: deck.layouts, index,
       transition: deck.transition, numbers: deck.numbers,
+      vba: vba || null,
       slides: deck.slides
     }, deckName.value.trim() || "Untitled deck");
 
@@ -778,6 +781,7 @@
 
     fileId = id;
     deck = normalize(data);
+    vba = Vba && Vba.clean ? Vba.clean(data.vba) : null;
     selectedTable = null;
     index = deck.index;
     deckName.value = data.name || "Untitled deck";
@@ -788,8 +792,19 @@
     renderThumbs();
     renderSwatches();
     applyAccent();
+    syncMacroButton();
     App.history.clear("slides");
     baseSnap = stateSnap();
+  }
+
+  function syncMacroButton(){
+    const button = $("#slide-export-pptx");
+    if(!button) return;
+    const on = !!(vba && vba.data);
+    button.textContent = on ? "PPTM" : "PPTX";
+    button.title = on
+      ? "Download a macro-enabled PowerPoint deck. The VBA project is copied, never run."
+      : "Download a PowerPoint deck";
   }
 
   function newDeck(){
@@ -948,16 +963,20 @@
       toast("That PowerPoint file had no slides this editor can read.");
       return null;
     }
+    const macros = Vba && Vba.clean ? Vba.clean(res.vba) : null;
     const meta = files.create("deck", String(res.name || "Imported deck").replace(/\.[a-z]+$/i, ""), {
       accent: data.accent || ACCENTS[0],
       theme: nearestTheme(data.background),
       index: 0, transition: "none", numbers: !!data.numbers,
       master: data.master || { bg: "", ink: "", font: "", title: 100, body: 100 },
       layouts: data.layouts || {},
+      vba: macros || null,
       slides: data.slides
     });
     open(meta.id);
-    toast("Imported " + data.slides.length + (data.slides.length === 1 ? " slide" : " slides"));
+    const why = !macros && Vba && Vba.problem ? Vba.problem(res.vba) : "";
+    toast("Imported " + data.slides.length + (data.slides.length === 1 ? " slide" : " slides") +
+      (macros ? " · VBA project preserved (never run)" : (why ? " · " + why : "")));
     return meta;
   }
 
@@ -1492,13 +1511,18 @@
     if(!fileId || !deck) return;
     save();
     const name = deckName.value.trim() || "Slides";
+    const macros = !!(vba && vba.data);
     toast("Building the PowerPoint deck…");
     App.pptx.build(deck, { name: name, theme: THEMES[deck.theme] || THEMES.crown,
       accent: deck.accent, numbers: !!deck.numbers, master: masterValues(),
-      transition: deck.transition, masters: deck.slides.map(s => masterValuesFor(s)) }).then(bytes => {
-      download(name + ".pptx", bytes,
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation");
-      toast("PowerPoint deck exported");
+      transition: deck.transition, vba: vba,
+      masters: deck.slides.map(s => masterValuesFor(s)) }).then(bytes => {
+      download(name + (macros ? ".pptm" : ".pptx"), bytes,
+        macros ? "application/vnd.ms-powerpoint.presentation.macroEnabled.12" :
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+      toast(macros
+        ? "PowerPoint deck exported — VBA project attached, never run"
+        : "PowerPoint deck exported");
     }).catch(() => toast("That deck could not be written as PowerPoint."));
   });
 
@@ -1522,6 +1546,7 @@
     save();
     fileId = null;
     deck = null;
+    vba = null;
     store.del("open.deck");
     setMode(false);
   });
@@ -1536,6 +1561,7 @@
     show(){ if(!fileId) setMode(false); },
     commit(){ save(); },
     images(){ return deck && deck.slides[index] ? (deck.slides[index].images || []).length : 0; },
+    hasMacros(){ return !!(vba && vba.data); },
     tables(){ return deck && deck.slides[index] ? (deck.slides[index].tables || []).length : 0; },
     importPptxResponse,
     present(){ if(fileId) showPresent(); },
@@ -1546,7 +1572,8 @@
       return App.pptx.build(deck, {
         name: deckName.value.trim() || "Slides", theme: THEMES[deck.theme] || THEMES.crown,
         accent: deck.accent, numbers: !!deck.numbers, master: masterValues(),
-        transition: deck.transition, masters: deck.slides.map(s => masterValuesFor(s))
+        transition: deck.transition, vba: vba,
+        masters: deck.slides.map(s => masterValuesFor(s))
       });
     },
     refresh(){ if(!fileId) setMode(false); },
@@ -1570,7 +1597,7 @@
   /* A .pptx handed to the app by the shell opens as a new deck. */
   if(window.desktop && window.desktop.onOpenAssociated){
     window.desktop.onOpenAssociated(payload => {
-      if(!payload || payload.ext !== ".pptx") return;
+      if(!payload || !/\.(pptx|pptm|potx|potm|ppsx|ppsm)$/i.test(payload.ext || "")) return;
       if(!payload.ok){ if(payload.error) toast(payload.error); return; }
       importPptxResponse(payload);
     });

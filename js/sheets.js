@@ -1,6 +1,7 @@
 (function(){
   "use strict";
   const { $, $$, store, files, toast, flash, ui, download } = App;
+  const Vba = App.formats && App.formats.vba;
 
   /* The grid grows: these are only the limits of what the app will hold. */
   const MIN_ROWS = 8, MAX_ROWS = 400, MIN_COLS = 4, MAX_COLS = 60;
@@ -379,6 +380,7 @@
       freeze: !!book.freeze,
       freezeCol: !!book.freezeCol,
       names: book.names || {},
+      vba: book.vba || null,
       tabs: book.tabs
     };
     const ok = files.save(fileId, payload, nameEl.value.trim() || "Untitled workbook");
@@ -1442,15 +1444,19 @@
        is serialised last — otherwise its xf list is missing everything the
        sheet XML references. */
     files.push({ name: "xl/styles.xml", data: registry.xml() });
-    return App.Zip.build(files);
+    const out = Vba && Vba.attach ? Vba.attach(files, "sheet", book.vba).files : files;
+    return App.Zip.build(out);
   }
 
   $("#sheet-export-xlsx").addEventListener("click", () => {
     if(!fileId) return;
-    download((nameEl.value.trim() || "workbook") + ".xlsx", xlsxBlob(),
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    const macros = !!(book && book.vba && book.vba.data);
+    download((nameEl.value.trim() || "workbook") + (macros ? ".xlsm" : ".xlsx"), xlsxBlob(),
+      macros ? "application/vnd.ms-excel.sheet.macroEnabled.12" :
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     const charts = book.tabs.reduce((n, t) => n + chartsOf(t).length, 0);
-    toast("Excel workbook exported" + (charts
+    toast((macros ? "Macro-enabled workbook exported — VBA project attached, never run" :
+      "Excel workbook exported") + (charts
       ? " — " + charts + (charts === 1 ? " chart was" : " charts were") + " not exported."
       : ""));
   });
@@ -1666,7 +1672,8 @@
     return { cells: cells, style: style };
   }
 
-  function importWorkbook(entries, fileName){
+  function importWorkbook(entries, fileName, project){
+    const macros = Vba && Vba.clean ? Vba.clean(project) : null;
     const workbook = entries["xl/workbook.xml"] || "";
     const relXml = entries["xl/_rels/workbook.xml.rels"] || "";
     const relMap = {};
@@ -1722,21 +1729,23 @@
       active: 0, rows: rows, cols: cols,
       freeze: !!(freezes[0] && freezes[0].freeze),
       freezeCol: !!(freezes[0] && freezes[0].freezeCol),
+      vba: macros || null,
       tabs: tabs
     });
     meta.importReport = {
       freeze: !!(freezes[0] && freezes[0].freeze),
       freezeCol: !!(freezes[0] && freezes[0].freezeCol),
       rules: tabs.reduce((n, t) => n + t.rules.length, 0),
-      charts: Object.keys(entries).filter(name => /^xl\/charts\/.*\.xml$/i.test(name)).length
+      charts: Object.keys(entries).filter(name => /^xl\/charts\/.*\.xml$/i.test(name)).length,
+      vba: macros ? macros.size : 0
     };
     return meta;
   }
 
   /* The import summary names what was carried and what was left behind; both
      the picker and the smoke probe go through it. */
-  function importAndOpen(entries, name){
-    const meta = importWorkbook(entries, name);
+  function importAndOpen(entries, name, project){
+    const meta = importWorkbook(entries, name, project);
     open(meta.id);
     const report = meta.importReport || {};
     const parts = [];
@@ -1744,6 +1753,11 @@
     if(report.freezeCol) parts.push("frozen first column");
     if(report.rules) parts.push(report.rules + (report.rules === 1 ? " rule" : " rules"));
     if(report.charts) parts.push(report.charts + (report.charts === 1 ? " chart" : " charts") + " not supported");
+    if(report.vba) parts.push("VBA project preserved, never run");
+    else {
+      const why = Vba && Vba.problem ? Vba.problem(project) : "";
+      if(why) parts.push(why);
+    }
     toast("Imported " + name + (parts.length ? " — " + parts.join(", ") : ""));
     return meta;
   }
@@ -1757,7 +1771,7 @@
         return;
       }
       try {
-        importAndOpen(res.entries, res.name);
+        importAndOpen(res.entries, res.name, res.vba);
       } catch(e){
         toast("That workbook could not be read.");
       }
@@ -2635,6 +2649,7 @@
     ROWS = clampDim(data.rows || 40, MIN_ROWS, MAX_ROWS);
     COLS = clampDim(data.cols || 12, MIN_COLS, MAX_COLS);
     book.freezeCol = !!data.freezeCol;
+    book.vba = Vba && Vba.clean ? Vba.clean(data.vba) : null;
     book.names = data.names && typeof data.names === "object" ? data.names : {};
     Formula.setWorkbook(book);
 
@@ -2652,8 +2667,19 @@
     renderTabs();
     renderCharts();
     applyFreeze();
+    syncMacroButton();
     App.history.clear("sheets");
     baseSnap = stateSnap();
+  }
+
+  function syncMacroButton(){
+    const button = $("#sheet-export-xlsx");
+    if(!button) return;
+    const on = !!(book && book.vba && book.vba.data);
+    button.textContent = on ? "XLSM" : "XLSX";
+    button.title = on
+      ? "Download a macro-enabled Excel workbook. The VBA project is copied, never run."
+      : "Download the workbook as an Excel file";
   }
 
   function newBook(){
@@ -2686,8 +2712,9 @@
     clearRules,
     grow,
     dims(){ return { rows: ROWS, cols: COLS }; },
+    hasMacros(){ return !!(book && book.vba && book.vba.data); },
     xlsxBuild(){ return xlsxBlob(); },
-    importEntries(entries, name){ return importAndOpen(entries, name); },
+    importEntries(entries, name, project){ return importAndOpen(entries, name, project); },
     commit(){ saveNow(); },
     refresh(){ if(!fileId) setMode(false); },
     listCharts(b){
@@ -2714,9 +2741,9 @@
   /* A .xlsx handed to the app by the shell opens as a new workbook. */
   if(window.desktop && window.desktop.onOpenAssociated){
     window.desktop.onOpenAssociated(payload => {
-      if(!payload || payload.ext !== ".xlsx") return;
+      if(!payload || !/\.(xlsx|xlsm|xltx|xltm)$/i.test(payload.ext || "")) return;
       if(!payload.ok){ if(payload.error) toast(payload.error); return; }
-      try { importAndOpen(payload.entries, payload.name); }
+      try { importAndOpen(payload.entries, payload.name, payload.vba); }
       catch(e){ toast("That workbook could not be read."); }
     });
   }

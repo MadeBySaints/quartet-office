@@ -2129,18 +2129,31 @@ if(!app.requestSingleInstanceLock()){
       return out;
     }
 
+    /* A macro-enabled package keeps its VBA project as one opaque part. The
+       renderer stores it and writes it back only on export; the shell never
+       reads, parses or runs a macro. */
+    function vbaEntry(entries){
+      const name = Object.keys(entries || {}).filter(item => /^(word|xl|ppt)\/vbaProject\.bin$/i.test(item))[0];
+      if(!name) return null;
+      const data = entries[name];
+      if(!data || !data.length) return null;
+      if(data.length > 8 * 1024 * 1024) return { tooLarge: true, size: data.length };
+      return { name: "vbaProject.bin", data: data.toString("base64"), size: data.length };
+    }
+
     async function readXlsxFile(file){
       try {
         const stat = await fs.promises.stat(file);
         if(stat.size > 50 * 1024 * 1024) return { ok: false, error: "That workbook is larger than 50 MB." };
         const entries = zipEntries(await fs.promises.readFile(file));
+        const vba = vbaEntry(entries);
         const xml = {};
         Object.keys(entries).forEach(name => {
           if(/\.(xml|rels)$/i.test(name) && entries[name].length < 12 * 1024 * 1024){
             xml[name] = entries[name].toString("utf8");
           }
         });
-        return { ok: true, name: path.basename(file), entries: xml };
+        return { ok: true, name: path.basename(file), entries: xml, vba: vba };
       } catch(e){
         return { ok: false, error: "That file is not a readable .xlsx workbook." };
       }
@@ -2151,6 +2164,7 @@ if(!app.requestSingleInstanceLock()){
         const stat = await fs.promises.stat(file);
         if(stat.size > 80 * 1024 * 1024) return { ok: false, error: "That deck is larger than 80 MB." };
         const entries = zipEntries(await fs.promises.readFile(file));
+        const vba = vbaEntry(entries);
         const parts = {};
         Object.keys(entries).forEach(name => {
           if(!/^ppt\/(presentation\.xml|slides\/slide\d+\.xml|slides\/_rels\/slide\d+\.xml\.rels|slideMasters\/slideMaster\d+\.xml|slideMasters\/_rels\/slideMaster\d+\.xml\.rels|slideLayouts\/slideLayout\d+\.xml|theme\/[^/]+\.xml|_rels\/presentation\.xml\.rels)$/i.test(name)) return;
@@ -2169,7 +2183,7 @@ if(!app.requestSingleInstanceLock()){
           const mime = ext === "jpg" || ext === "jpeg" ? "jpeg" : ext;
           media[name] = "data:image/" + mime + ";base64," + data.toString("base64");
         });
-        return { ok: true, name: path.basename(file), parts, media };
+        return { ok: true, name: path.basename(file), parts, media, vba: vba };
       } catch(e){
         return { ok: false, error: "That file is not a readable .pptx deck." };
       }
@@ -2180,6 +2194,7 @@ if(!app.requestSingleInstanceLock()){
         const stat = await fs.promises.stat(file);
         if(stat.size > 50 * 1024 * 1024) return { ok: false, error: "That document is larger than 50 MB." };
         const entries = zipEntries(await fs.promises.readFile(file));
+        const vba = vbaEntry(entries);
         const parts = {};
         Object.keys(entries).forEach(name => {
           if(!/^word\/(document\.xml|styles\.xml|numbering\.xml|header\d*\.xml|footer\d*\.xml)$/i.test(name) &&
@@ -2200,7 +2215,7 @@ if(!app.requestSingleInstanceLock()){
           const mime = ext === "jpg" || ext === "jpeg" ? "jpeg" : ext;
           media[name] = "data:image/" + mime + ";base64," + data.toString("base64");
         });
-        return { ok: true, name: path.basename(file), parts, media, skipped };
+        return { ok: true, name: path.basename(file), parts, media, skipped, vba: vba };
       } catch(e){
         return { ok: false, error: "That file is not a readable .docx document." };
       }
@@ -2238,7 +2253,7 @@ if(!app.requestSingleInstanceLock()){
       const openOptions = {
         title: "Open a workbook",
         properties: ["openFile"],
-        filters: [{ name: "Excel workbook", extensions: ["xlsx"] }]
+        filters: [{ name: "Excel workbook", extensions: ["xlsx", "xlsm", "xltx", "xltm"] }]
       };
       const picked = owner
         ? await dialog.showOpenDialog(owner, openOptions)
@@ -2256,7 +2271,7 @@ if(!app.requestSingleInstanceLock()){
       const openOptions = {
         title: "Open a PowerPoint deck",
         properties: ["openFile"],
-        filters: [{ name: "PowerPoint presentation", extensions: ["pptx"] }]
+        filters: [{ name: "PowerPoint presentation", extensions: ["pptx", "pptm", "potx", "potm", "ppsx", "ppsm"] }]
       };
       const picked = owner
         ? await dialog.showOpenDialog(owner, openOptions)
@@ -2347,7 +2362,7 @@ if(!app.requestSingleInstanceLock()){
       const openOptions = {
         title: "Open a Word document",
         properties: ["openFile"],
-        filters: [{ name: "Word document", extensions: ["docx"] }]
+        filters: [{ name: "Word document", extensions: ["docx", "docm", "dotx", "dotm"] }]
       };
       const picked = owner
         ? await dialog.showOpenDialog(owner, openOptions)

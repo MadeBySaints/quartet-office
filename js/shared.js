@@ -813,14 +813,14 @@ window.App = (function(){
   const BACKSTAGE = {
     docs: {
       label: "Docs", kind: "doc", nameId: "doc-name", newId: "docs-new", importId: "docs-import",
-      exports: [["doc-export-docx", "Word document (.docx)"], ["doc-export-md", "Markdown (.md)"],
+      exports: [["doc-export-docx", "Word document (.docx / .docm)"], ["doc-export-md", "Markdown (.md)"],
                 ["doc-export-pdf", "PDF (.pdf)"], ["doc-export-html", "Web page (.html)"],
                 ["doc-export-txt", "Plain text (.txt)"]],
       print: "doc-print"
     },
     sheets: {
       label: "Sheets", kind: "sheet", nameId: "sheet-name", newId: "sheets-new", importId: "sheets-import",
-      exports: [["sheet-export-xlsx", "Excel workbook (.xlsx)"], ["sheet-export", "This sheet as CSV"],
+      exports: [["sheet-export-xlsx", "Excel workbook (.xlsx / .xlsm)"], ["sheet-export", "This sheet as CSV"],
                 ["sheet-export-pdf", "PDF (.pdf)"]], print: null
     },
     slides: {

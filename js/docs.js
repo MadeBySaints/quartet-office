@@ -1,6 +1,7 @@
 (function(){
   "use strict";
   const { $, $$, store, files, toast, flash, escapeHtml, download, ui, relTime } = App;
+  const Vba = App.formats && App.formats.vba;
 
   const homeEl = $("#docs-home");
   const editorEl = $("#docs-editor");
@@ -14,6 +15,7 @@
   const metaEl = $("#doc-meta");
 
   let fileId = null;
+  let vba = null;
   let lastRange = null;
   let lastHost = null;
   let pageCfg = { margins: "normal", header: "", footer: "", numbers: true };
@@ -48,7 +50,7 @@
 
   function saveNow(){
     if(!fileId) return;
-    const ok = files.save(fileId, { html: bodyEl.innerHTML, page: pageCfg }, nameEl.value.trim() || "Untitled document");
+    const ok = files.save(fileId, { html: bodyEl.innerHTML, page: pageCfg, vba: vba || null }, nameEl.value.trim() || "Untitled document");
     flash(savedEl, ok);
     updateImageMeter();
   }
@@ -65,7 +67,10 @@
     titleEl.textContent = data.name || "Untitled document";
     bodyEl.innerHTML = data.html || "";
     cleanLinks(bodyEl);
-    metaEl.textContent = "Edited " + relTime(meta.updatedAt) + " · saved in this browser";
+    vba = Vba && Vba.clean ? Vba.clean(data.vba) : null;
+    syncMacroButton();
+    metaEl.textContent = "Edited " + relTime(meta.updatedAt) + " · saved in this browser" +
+      (vba ? " · VBA project preserved, never run" : "");
     pageCfg = Object.assign({ margins: "normal", header: "", footer: "", numbers: true }, data.page || {});
     applyPage();
     store.set("open.doc", id);
@@ -90,10 +95,22 @@
     }, 60);
   }
 
-  function createWith(html, label){
-    const meta = files.create("doc", label || "Untitled document", { html: html || "" });
+  function createWith(html, label, extra){
+    const payload = Object.assign({ html: html || "" }, extra || {});
+    const meta = files.create("doc", label || "Untitled document", payload);
     open(meta.id);
     return meta;
+  }
+
+  /* The export button names the container the bytes will really have. */
+  function syncMacroButton(){
+    const button = $("#doc-export-docx");
+    if(!button) return;
+    const on = !!(vba && vba.data);
+    button.textContent = on ? "Download .docm" : "Download .docx";
+    button.title = on
+      ? "Download a macro-enabled Word document. The VBA project is copied, never run."
+      : "Download a Word document (.docx)";
   }
 
   /* --------------------------------------------------- links and HTML */
@@ -971,7 +988,7 @@
         { name: "word/_rels/document.xml.rels", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + rels.join("") + "</Relationships>" }
       ].concat(extra);
       media.forEach(m => files.push({ name: "word/media/" + m.name, data: m.bytes }));
-      return files;
+      return Vba && Vba.attach ? Vba.attach(files, "word", vba).files : files;
     });
   }
 
@@ -980,10 +997,14 @@
   $("#doc-export-docx").addEventListener("click", () => {
     if(!fileId) return;
     saveNow();
+    const macros = !!(vba && vba.data);
     docxBlob().then(bytes => {
-      download(docTitle() + ".docx", bytes,
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
-      toast("Word document exported");
+      download(docTitle() + (macros ? ".docm" : ".docx"), bytes,
+        macros ? "application/vnd.ms-word.document.macroEnabled.12" :
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+      toast(macros
+        ? "Word document exported — VBA project attached, never run"
+        : "Word document exported");
     }).catch(() => toast("The Word document could not be built."));
   });
 
@@ -1055,17 +1076,20 @@
     input.click();
   });
 
-  function importDocx(parts, media, name, skipped){
+  function importDocx(parts, media, name, skipped, project){
     const parsed = App.docx.read(parts || {}, media || {});
-    const label = String(name || "Imported document").replace(/\.docx$/i, "") || "Imported document";
+    const label = String(name || "Imported document").replace(/\.[a-z0-9]{1,10}$/i, "") || "Imported document";
+    const macros = Vba && Vba.clean ? Vba.clean(project) : null;
     return htmlWithFittedImages(parsed.html).then(html => {
       if(imageBytesIn(html) > DOC_IMAGE_BUDGET){
         toast("The imported document has more pictures than the store should hold. Remove one before saving more.");
       }
-      const meta = files.create("doc", label, { html: html });
+      const meta = files.create("doc", label, { html: html, vba: macros || null });
       open(meta.id);
       const dropped = parsed.skipped + (Number(skipped) || 0);
-      toast("Imported " + label + (dropped ? " · " + dropped + " unsupported item" + (dropped === 1 ? "" : "s") + " skipped" : ""));
+      const why = !macros && Vba && Vba.problem ? Vba.problem(project) : "";
+      const macroNote = macros ? " · VBA project preserved (never run)" : (why ? " · " + why : "");
+      toast("Imported " + label + (dropped ? " · " + dropped + " unsupported item" + (dropped === 1 ? "" : "s") + " skipped" : "") + macroNote);
       return meta;
     });
   }
@@ -1078,7 +1102,7 @@
     window.desktop.docx.pick().then(res => {
       if(!res || res.canceled) return;
       if(!res.ok){ toast(res.error || "That Word document could not be read."); return; }
-      importDocx(res.parts, res.media, res.name, res.skipped)
+      importDocx(res.parts, res.media, res.name, res.skipped, res.vba)
         .catch(() => toast("That Word document could not be imported."));
     }).catch(() => toast("That Word document could not be read."));
   });
@@ -1592,19 +1616,21 @@
     },
     active(){ return fileId; },
     refresh(){ if(!fileId) setMode(false); },
+    hasMacros(){ return !!(vba && vba.data); },
+    macroSummary(){ return Vba && Vba.summary ? Vba.summary(vba) : null; },
     show(){
       if(!fileId) setMode(false);
       else metaEl.textContent = "Edited " + relTime(files.meta(fileId) ? files.meta(fileId).updatedAt : Date.now()) +
-        " · saved in this browser";
+        " · saved in this browser" + (vba ? " · VBA project preserved, never run" : "");
     }
   };
 
   /* A .docx handed to the app by the shell opens as a new document. */
   if(window.desktop && window.desktop.onOpenAssociated){
     window.desktop.onOpenAssociated(payload => {
-      if(!payload || payload.ext !== ".docx") return;
+      if(!payload || !/\.(docx|docm|dotx|dotm)$/i.test(payload.ext || "")) return;
       if(!payload.ok){ if(payload.error) toast(payload.error); return; }
-      importDocx(payload.parts, payload.media, payload.name, payload.skipped)
+      importDocx(payload.parts, payload.media, payload.name, payload.skipped, payload.vba)
         .catch(() => toast("That Word document could not be imported."));
     });
   }
