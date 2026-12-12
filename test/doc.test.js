@@ -108,7 +108,39 @@ test("readContainer splits a compound file into named streams", () => {
 test("a LibreOffice-written .doc keeps its paragraphs and text", () => {
   const parsed = Doc.read(streamsOf("real.doc"));
   assert.match(parsed.html, /Quarterly Report/);
-  assert.match(parsed.html, /Revenue grew 12%/);
+  assert.match(parsed.html, /Revenue .*grew 12%/);
   assert.match(parsed.html, /Alpha/);
   assert.ok(parsed.characters > 30);
+});
+
+/* fidelity.doc is built from fidelity.odt by LibreOffice. It carries a
+   heading, bold/italic/colour/size runs, a centred paragraph, a real table
+   and an embedded PNG. */
+test("keeps character formatting and paragraph alignment", () => {
+  const parsed = Doc.read(streamsOf("fidelity.doc"));
+  assert.match(parsed.html, /<h1[^>]*>Quarterly Report<\/h1>/);
+  assert.match(parsed.html, /<b>grew 12%<\/b>/);
+  assert.match(parsed.html, /<i>costs<\/i>/);
+  assert.match(parsed.html, /<u>underlined<\/u>/);
+  assert.match(parsed.html, /font-size:14pt/);
+  assert.match(parsed.html, /text-align:center/);
+  assert.ok(parsed.characters > 80);
+});
+
+test("keeps a real table with its header row", () => {
+  const parsed = Doc.read(streamsOf("fidelity.doc"));
+  assert.match(parsed.html, /<table class="imported"/);
+  assert.match(parsed.html, /<th[^>]*><p>Item<\/p><\/th>/);
+  assert.match(parsed.html, /<th[^>]*><p>Total<\/p><\/th>/);
+  assert.match(parsed.html, /<td[^>]*><p>Alpha<\/p><\/td>/);
+  assert.equal((parsed.html.match(/<tr>/g) || []).length, 3);
+  assert.equal(parsed.skipped.tables, 0);
+});
+
+test("keeps an inline picture as a data URL", () => {
+  const parsed = Doc.read(streamsOf("fidelity.doc"));
+  assert.equal(parsed.pictures, 1);
+  assert.equal(parsed.skipped.pictures, 0);
+  assert.match(parsed.html, /<img src="data:image\/png;base64,/);
+  assert.match(parsed.html, /alt="Imported picture"/);
 });

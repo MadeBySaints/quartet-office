@@ -98,3 +98,65 @@ test("a LibreOffice-written .ppt keeps its slide order and title/body split", ()
   assert.equal(parsed.slides[1].title, "Next steps");
   assert.match(parsed.slides[1].body, /^Ship the Linux build/);
 });
+
+/* fidelity.ppt is built from fidelity.odp by LibreOffice. Its second slide
+   holds a picture frame anchored in master units. */
+test("keeps a picture shape with its slide geometry", () => {
+  const parsed = Ppt.read(streamsOf("fidelity.ppt"));
+  assert.equal(parsed.slides.length, 2);
+  const image = parsed.slides[1].images[0];
+  assert.ok(image, "a picture on the second slide");
+  assert.match(image.src, /^data:image\/png;base64,/);
+  assert.ok(image.x >= 0 && image.x <= 100);
+  assert.ok(image.y >= 0 && image.y <= 100);
+  assert.ok(image.w > 5 && image.w <= 100);
+  assert.ok(image.h > 5 && image.h <= 100);
+  assert.equal(parsed.skipped.pictures, 0);
+  assert.equal(parsed.background, "#ffffff");
+});
+
+test("reads the slide layout from SlideAtom", () => {
+  const parsed = Ppt.read(streamsOf("fidelity.ppt"));
+  assert.equal(parsed.slides[0].layout, "title");
+  assert.equal(parsed.slides[1].layout, "title");
+});
+
+/* A synthetic Slide container proves the AnimationInfoAtom mapping without
+   depending on whether LibreOffice writes an animation to the PPT. */
+function record(type, instance, ver, payload){
+  const body = Buffer.isBuffer(payload) ? payload :
+    Array.isArray(payload) ? Buffer.concat(payload) : Buffer.from(payload);
+  const head = Buffer.alloc(8);
+  head.writeUInt16LE(((instance & 0x0FFF) << 4) | (ver & 0xF), 0);
+  head.writeUInt16LE(type, 2);
+  head.writeUInt32LE(body.length, 4);
+  return Buffer.concat([head, body]);
+}
+function animation(order, fly){
+  const body = Buffer.alloc(28);
+  body.writeUInt16LE(order, 16);
+  body[20] = 1;
+  body[21] = fly;
+  return record(0x0FF1, 0, 0, body);
+}
+test("maps simple animation atoms to slide builds", () => {
+  const title = record(4000, 0, 0, Buffer.from("Title\r", "utf16le"));
+  const body = record(4008, 0, 0, Buffer.from("Body\r", "latin1"));
+  const slide = record(1006, 0, 0xF, [
+    record(1007, 0, 2, Buffer.alloc(24)),
+    record(3999, 0, 0, Buffer.alloc(4)), title,
+    record(3999, 1, 0, Buffer.alloc(4)), body,
+    animation(1, 6), animation(2, 11)
+  ]);
+  const stream = record(1000, 0, 0xF, [slide]);
+  const parsed = Ppt.read({ "PowerPoint Document": new Uint8Array(stream) });
+  assert.equal(parsed.slides.length, 1);
+  assert.deepEqual(parsed.slides[0].builds, { title: "fade", body: "zoom" });
+});
+
+test("scanImages finds an embedded PNG in the Pictures stream", () => {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  const images = Ppt.scanImages(new Uint8Array(png));
+  assert.equal(images.length, 1);
+  assert.equal(images[0].mime, "image/png");
+});
