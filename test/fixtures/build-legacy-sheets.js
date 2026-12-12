@@ -130,9 +130,10 @@ function mulrk(row, firstCol, values){
   payload.push.apply(payload, u16bytes(firstCol + values.length - 1));
   return record(0x00BD, payload);
 }
-function formula(row, col, xfIndex, value){
+function formula(row, col, xfIndex, value, rpn){
+  const tokens = rpn || [];
   return record(0x0006, u16bytes(row).concat(u16bytes(col), u16bytes(xfIndex),
-    doubleBytes(value), u16bytes(0), u32bytes(0), u16bytes(0)));
+    doubleBytes(value), u16bytes(0), u32bytes(0), u16bytes(tokens.length), tokens));
 }
 function merge(r1, r2, c1, c2){
   return record(0x00E5, u16bytes(1).concat(u16bytes(r1), u16bytes(r2), u16bytes(c1), u16bytes(c2)));
@@ -160,7 +161,8 @@ function biffWorkbook(){
     labelSst(2, 0, 0, 3),
     number(2, 1, 1, 8),
     number(1, 3, 2, 45292),
-    formula(3, 2, 0, 15),
+    /* =SUM(B2:B3): ptgArea (0x45) then ptgFuncVar (0x42, 1 arg, SUM=4). */
+    formula(3, 2, 0, 15, [0x45, 1, 0, 2, 0, 1, 0, 1, 0, 0x42, 1, 4, 0]),
     labelSst(4, 0, 0, 4),
     merge(4, 4, 0, 1),
     eof(),

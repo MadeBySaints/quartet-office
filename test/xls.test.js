@@ -15,7 +15,7 @@ test("reads both sheets and their names", () => {
   assert.equal(sheets[1].name, "Notes");
 });
 
-test("keeps text, numbers and a cached formula result", () => {
+test("keeps text, numbers and a decoded formula", () => {
   const sheet = Xls.read(bytes)[0];
   assert.equal(sheet.cells.A1, "Item");
   assert.equal(sheet.cells.B1, "Total");
@@ -23,7 +23,7 @@ test("keeps text, numbers and a cached formula result", () => {
   assert.equal(sheet.cells.B2, "7");
   assert.equal(sheet.cells.A3, "Beta");
   assert.equal(sheet.cells.B3, "8");
-  assert.equal(sheet.cells.C4, "15", "the cached value of =SUM(B2:B3)");
+  assert.equal(sheet.cells.C4, "=SUM($B$2:$B$3)", "the formula survives, not only its cache");
   assert.equal(sheet.cells.A5, "First half");
 });
 

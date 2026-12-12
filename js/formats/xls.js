@@ -227,17 +227,121 @@
       return Object.keys(style).length ? style : null;
     }
 
-    function put(sheet, row, col, value, xf, numeric){
+    function put(sheet, row, col, value, xf, numeric, formula){
       if(row < 0 || col < 0 || row >= MAX_ROWS || col >= MAX_COLS) return;
-      if(value === "" || value == null) return;
+      if(value === "" && !formula) return;
+      if(value == null && !formula) return;
       const ref = Legacy.refOf(row, col);
       const style = styleFor(xf);
       let text = numeric && style && style.f === "date" ? excelDate(value)
         : numeric ? numberText(value) : String(value);
       if(text === "" && numeric) text = numberText(value);
-      if(text === "") return;
-      sheet.cells[ref] = text;
+      if(text === "" && !formula) return;
+      sheet.cells[ref] = formula || text;
       if(style) sheet.style[ref] = style;
+    }
+
+    /* BIFF8 stores a formula as RPN tokens (rgce), not as source text. Decode
+       the tokens Quartet's formula engine can represent; an unknown token or
+       function returns null, and the caller keeps the cached value instead of
+       inventing a formula. */
+    function formulaTextAt(at, length){
+      let p = at;
+      const end = Math.min(at + length, stream.length);
+      const stack = [];
+      const refText = (row, col) => {
+        const colAbs = (col & 0x4000) === 0, rowAbs = (col & 0x8000) === 0;
+        return (colAbs ? "$" : "") + Legacy.colName(col & 0x3FFF) + (rowAbs ? "$" : "") + (row + 1);
+      };
+      const pop = count => {
+        if(stack.length < count) return null;
+        return stack.splice(stack.length - count, count);
+      };
+      while(p < end){
+        const token = stream[p++];
+        /* Value/array/reference classes set bits 5-6 on the same base token
+           (ptgRef is 0x24, 0x44 or 0x64). Fold those variants back. */
+        const kind = token >= 0x20 ? ((token & 0x1F) | 0x20) : token;
+        if(kind >= 0x08 && kind <= 0x0E){
+          const pair = pop(2); if(!pair) return null;
+          stack.push("(" + pair[0] + BIFF_OPS_TEXT[kind] + pair[1] + ")");
+        } else if(kind === 0x03 || kind === 0x04 || kind === 0x05 || kind === 0x06 || kind === 0x07){
+          const pair = pop(2); if(!pair) return null;
+          stack.push("(" + pair[0] + BIFF_OPS_TEXT[kind] + pair[1] + ")");
+        } else if(kind === 0x12){
+          const one = pop(1); if(!one) return null; stack.push("+" + one[0]);
+        } else if(kind === 0x13){
+          const one = pop(1); if(!one) return null; stack.push("-" + one[0]);
+        } else if(kind === 0x14){
+          const one = pop(1); if(!one) return null; stack.push(one[0] + "%");
+        } else if(kind === 0x15){
+          const one = pop(1); if(!one) return null; stack.push("(" + one[0] + ")");
+        } else if(kind === 0x16){
+          stack.push("");
+        } else if(kind === 0x17){
+          if(p + 1 >= end) return null;
+          const count = stream[p++], flags = stream[p++];
+          const wide = (flags & 1) === 1;
+          const charBytes = count * (wide ? 2 : 1);
+          if(p + charBytes > end) return null;
+          let text = "";
+          for(let i = 0; i < count; i++) text += String.fromCharCode(wide ? u16(stream, p + i * 2) : stream[p + i]);
+          p += charBytes;
+          stack.push('"' + text.replace(/"/g, '""') + '"');
+        } else if(kind === 0x19){
+          p += 4;
+        } else if(kind === 0x1C){
+          if(p >= end) return null;
+          stack.push(EOF_ERRORS[stream[p++]] || "#ERROR");
+        } else if(kind === 0x1D){
+          if(p >= end) return null;
+          stack.push(stream[p++] ? "TRUE" : "FALSE");
+        } else if(kind === 0x1E){
+          if(p + 2 > end) return null;
+          stack.push(String(u16(stream, p))); p += 2;
+        } else if(kind === 0x1F){
+          if(p + 8 > end) return null;
+          stack.push(numberText(f64(stream, p))); p += 8;
+        } else if(kind === 0x20){
+          p += 7;
+        } else if(kind === 0x21){
+          if(p + 2 > end) return null;
+          const name = BIFF_FUNCTION_NAMES[u16(stream, p) & 0x7FFF]; p += 2;
+          const arity = name && BIFF_ARITY[name];
+          if(arity == null) return null;
+          const args = pop(arity); if(!args) return null;
+          stack.push(name + "(" + args.join(",") + ")");
+        } else if(kind === 0x22){
+          if(p + 3 > end) return null;
+          const argc = stream[p++];
+          const name = BIFF_FUNCTION_NAMES[u16(stream, p) & 0x7FFF]; p += 2;
+          if(!name) return null;
+          const args = pop(argc); if(!args) return null;
+          stack.push(name + "(" + args.join(",") + ")");
+        } else if(kind === 0x24){
+          if(p + 4 > end) return null;
+          const row = u16(stream, p), col = u16(stream, p + 2); p += 4;
+          stack.push(refText(row, col));
+        } else if(kind === 0x25){
+          if(p + 8 > end) return null;
+          const r1 = u16(stream, p), r2 = u16(stream, p + 2);
+          const c1 = u16(stream, p + 4), c2 = u16(stream, p + 6); p += 8;
+          stack.push(refText(r1, c1) + ":" + refText(r2, c2));
+        } else {
+          return null;
+        }
+      }
+      if(stack.length !== 1 || !stack[0]) return null;
+      let text = stack[0];
+      if(text.charAt(0) === "(" && text.charAt(text.length - 1) === ")"){
+        let depth = 0, wraps = true;
+        for(let i = 0; i < text.length; i++){
+          if(text[i] === "(") depth++;
+          else if(text[i] === ")" && --depth === 0 && i < text.length - 1){ wraps = false; break; }
+        }
+        if(wraps) text = text.slice(1, -1);
+      }
+      return "=" + text;
     }
 
     function parseSheet(start, sheetName){
@@ -288,22 +392,24 @@
           } else if(rid === 0x0006){
             const row = u16(stream, rfrom), col = u16(stream, rfrom + 2), xf = u16(stream, rfrom + 4);
             const result = rfrom + 6;
+            const cce = u16(stream, rfrom + 20);
+            const formula = cce ? formulaTextAt(rfrom + 22, cce) : null;
             if(u16(stream, result + 6) === 0xFFFF){
               const kind = stream[result];
               if(kind === 0){
-                pending = { row: row, col: col, xf: xf };
+                pending = { row: row, col: col, xf: xf, formula: formula };
               } else if(kind === 1){
-                put(sheet, row, col, stream[result + 2] ? "TRUE" : "FALSE", xf, false);
+                put(sheet, row, col, stream[result + 2] ? "TRUE" : "FALSE", xf, false, formula);
               } else if(kind === 2){
-                put(sheet, row, col, EOF_ERRORS[stream[result + 2]] || "#ERROR", xf, false);
+                put(sheet, row, col, EOF_ERRORS[stream[result + 2]] || "#ERROR", xf, false, formula);
               }
             } else {
-              put(sheet, row, col, f64(stream, result), xf, true);
+              put(sheet, row, col, f64(stream, result), xf, true, formula);
             }
           } else if(rid === 0x0207 && pending){
             const count = u16(stream, rfrom);
             const wide = (stream[rfrom + 2] & 0x01) === 1;
-            put(sheet, pending.row, pending.col, chars(stream, rfrom + 3, count, wide), pending.xf, false);
+            put(sheet, pending.row, pending.col, chars(stream, rfrom + 3, count, wide), pending.xf, false, pending.formula);
             pending = null;
           } else if(rid === 0x0205){
             const row = u16(stream, rfrom), col = u16(stream, rfrom + 2), xf = u16(stream, rfrom + 4);
@@ -371,6 +477,22 @@
       }
     });
   }
+
+  const BIFF_OPS_TEXT = { 0x03: "+", 0x04: "-", 0x05: "*", 0x06: "/", 0x07: "^", 0x08: "&",
+    0x09: "<", 0x0A: "<=", 0x0B: "=", 0x0C: ">=", 0x0D: ">", 0x0E: "<>" };
+  const BIFF_FUNCTION_NAMES = { 0: "COUNT", 1: "IF", 4: "SUM", 5: "AVERAGE", 6: "MIN", 7: "MAX",
+    20: "SQRT", 21: "EXP", 22: "LN", 23: "LOG10", 24: "ABS", 25: "INT", 26: "SIGN", 27: "ROUND",
+    31: "MID", 32: "LEN", 33: "VALUE", 34: "TRUE", 35: "FALSE", 36: "AND", 37: "OR", 38: "NOT",
+    39: "MOD", 65: "DATE", 67: "DAY", 68: "MONTH", 69: "YEAR", 109: "LOG", 112: "LOWER",
+    113: "UPPER", 115: "LEFT", 116: "RIGHT", 118: "TRIM", 169: "COUNTA", 183: "PRODUCT",
+    212: "ROUNDUP", 213: "ROUNDDOWN", 227: "MEDIAN", 228: "SUMPRODUCT", 336: "CONCATENATE",
+    337: "POWER", 345: "SUMIF", 346: "COUNTIF", 347: "COUNTBLANK", 410: "AVERAGEIF" };
+  const BIFF_ARITY = { COUNT: 0, IF: 3, SUM: 0, AVERAGE: 0, MIN: 0, MAX: 0, SQRT: 1, EXP: 1,
+    LN: 1, LOG10: 1, ABS: 1, INT: 1, SIGN: 1, ROUND: 2, MID: 3, LEN: 1, VALUE: 1, TRUE: 0,
+    FALSE: 0, AND: 0, OR: 0, NOT: 1, MOD: 2, DATE: 3, DAY: 1, MONTH: 1, YEAR: 1, LOG: 2,
+    LOWER: 1, UPPER: 1, LEFT: 2, RIGHT: 2, TRIM: 1, COUNTA: 0, PRODUCT: 0, ROUNDUP: 2,
+    ROUNDDOWN: 2, MEDIAN: 0, SUMPRODUCT: 0, CONCATENATE: 0, POWER: 2, SUMIF: 3, COUNTIF: 2,
+    COUNTBLANK: 1, AVERAGEIF: 3 };
 
   const api = { read: read, parseSst: parseSst, rkValue: rkValue };
   if(typeof module === "object" && module.exports) module.exports = api;
