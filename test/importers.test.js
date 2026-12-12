@@ -214,10 +214,15 @@ test("the Slides home offers the same open and import actions as Docs and Sheets
     "slides-home-import-images"].forEach(id => {
     assert.ok(home.indexOf('id="' + id + '"') !== -1, id + " must sit on the Slides home");
   });
-  ["slides-import-pptx", "slides-home-import-pptx", "slide-import-pdf", "slides-home-import-pdf",
-    "slide-import-images", "slides-home-import-images"].forEach(id => {
-    assert.ok(slides.indexOf('"' + id + '"') !== -1, id + " must be wired");
-  });
+  const bindings = {};
+  for(const match of slides.matchAll(/bindImportActions\(\[([^\]]+)\],\s*(pick\w+)\)/g)){
+    bindings[match[2]] = Array.from(match[1].matchAll(/"([^"]+)"/g), item => item[1]);
+  }
+  assert.deepEqual(bindings, {
+    pickPptx: ["slides-import-pptx", "slides-home-import-pptx"],
+    pickPdf: ["slide-import-pdf", "slides-home-import-pdf"],
+    pickImages: ["slide-import-images", "slides-home-import-images"]
+  }, "each action must bind the editor and home buttons");
   assert.match(importers, /slides-home-open-file/);
 });
 
